@@ -42,7 +42,13 @@ sealed interface Screen {
     data class Contact(val name: String) : Screen
     data object Rules : Screen
     data object Learned : Screen
+    data object AddApp : Screen
+    /** Email + password form. [appId] picks the provider's settings; [fixAccount] re-enters a password. */
+    data class EmailAccount(val appId: String? = null, val fixAccount: String? = null) : Screen
 }
+
+/** An app installed on the phone, for the "add an app" search. */
+data class InstalledApp(val label: String, val packageName: String, val icon: android.graphics.drawable.Drawable?)
 
 sealed interface Sheet {
     data class Rate(val ids: List<String>, val multi: Boolean) : Sheet
@@ -273,4 +279,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun syncNow() { c.jobs.syncNow(); say("Checking for new messages…") }
 
     fun exportSettings(onReady: (String) -> Unit) = viewModelScope.launch { onReady(c.store.exportJson()) }
+
+    // ---------------- adding apps by name ----------------
+
+    /** Apps with a launcher icon on this phone (loaded once, off the main thread). */
+    var installed by mutableStateOf<List<InstalledApp>?>(null); private set
+
+    fun loadInstalled() {
+        if (installed != null) return
+        viewModelScope.launch {
+            installed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val pm = getApplication<Application>().packageManager
+                val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                pm.queryIntentActivities(launcher, 0)
+                    .filter { it.activityInfo.packageName != getApplication<Application>().packageName }
+                    .map { InstalledApp(it.loadLabel(pm).toString(), it.activityInfo.packageName, runCatching { it.loadIcon(pm) }.getOrNull()) }
+                    .distinctBy { it.packageName }
+                    .sortedBy { it.label.lowercase() }
+            }
+        }
+    }
+
+    /** Starts reading an installed app that isn't in the built-in list, as the chosen kind. */
+    fun addCustomApp(app: InstalledApp, kind: com.oneinbox.app.domain.Kind) {
+        user { u ->
+            if (u.customApps.any { it.packageName == app.packageName }) u
+            else u.copy(customApps = u.customApps + com.oneinbox.app.data.CustomAppDto("c_" + app.packageName, app.label, app.packageName, kind.name))
+        }
+        settings { it.copy(mutedApps = it.mutedApps - ("c_" + app.packageName)) }
+        say("${app.label} added — new messages arrive from its notifications")
+    }
+
+    fun removeCustomApp(id: String) = user { u -> u.copy(customApps = u.customApps.filterNot { it.id == id }) }
+
+    /** Reads a built-in app from its notifications (removes it from the muted list). */
+    fun useNotifications(appId: String) {
+        settings { it.copy(mutedApps = it.mutedApps - appId) }
+        say("${com.oneinbox.app.domain.Apps.get(appId).name} is read from its notifications")
+    }
+
+    // ---------------- email accounts (address + password) ----------------
+
+    var emailBusy by mutableStateOf(false); private set
+    var emailError by mutableStateOf<String?>(null)
+
+    /** Tests the login, then saves the account with its password encrypted on the phone. */
+    fun connectEmail(email: String, user: String, password: String, appId: String, servers: com.oneinbox.app.sync.MailServers) {
+        if (email.isBlank() || !email.contains('@') || password.isBlank()) { emailError = "Enter the email address and password"; return }
+        emailBusy = true; emailError = null
+        viewModelScope.launch {
+            c.imap.test(servers, user.ifBlank { email }, password)
+                .onSuccess {
+                    c.imap.save(email.trim(), user.ifBlank { email }.trim(), password, appId, servers)
+                    emailBusy = false
+                    stack = stack.filterNot { it is Screen.EmailAccount || it is Screen.AddApp }.ifEmpty { listOf(Screen.Home) }
+                    say("$email connected — getting your messages…")
+                    c.jobs.syncNow()
+                }
+                .onFailure { emailBusy = false; emailError = it.message ?: "Couldn't connect" }
+        }
+    }
+
+    suspend fun lookupServers(email: String) = com.oneinbox.app.sync.AutoConfig.lookup(email)
 }

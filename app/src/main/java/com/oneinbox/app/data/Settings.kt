@@ -106,6 +106,17 @@ data class SectionDto(
     }
 }
 
+/** An app the user added by searching their phone; read from its notifications. */
+@Serializable
+data class CustomAppDto(val id: String, val name: String, val packageName: String, val kind: String) {
+    fun toApp() = com.oneinbox.app.domain.AppInfo(
+        id, name, name.filter { it.isLetterOrDigit() }.take(2).ifEmpty { "?" }.replaceFirstChar { it.uppercase() },
+        com.oneinbox.app.domain.Apps.colorFor(name),
+        runCatching { com.oneinbox.app.domain.Kind.valueOf(kind) }.getOrDefault(com.oneinbox.app.domain.Kind.CHAT),
+        listOf(packageName),
+    )
+}
+
 /** The user's own lists and layout. */
 @Serializable
 data class UserData(
@@ -116,6 +127,7 @@ data class UserData(
     val labels: List<String> = listOf("Contracts", "Projects", "Partners", "Invoicing", "Family", "Travel", "Follow-up", "Waiting on others"),
     val globalFilter: FilterDto = FilterDto(),
     val recentSearches: List<String> = emptyList(),
+    val customApps: List<CustomAppDto> = emptyList(),
 ) {
     companion object {
         fun defaultSections() = listOf(

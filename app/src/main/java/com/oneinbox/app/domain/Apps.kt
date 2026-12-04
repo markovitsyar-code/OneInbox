@@ -41,11 +41,76 @@ object Apps {
         AppInfo("salesforce", "Salesforce", "SF", 0xFF0B5CAB, Kind.CRM, listOf("com.salesforce.chatter")),
         AppInfo("hubspot", "HubSpot", "H", 0xFFC2410C, Kind.CRM, listOf("com.hubspot.android")),
         AppInfo("zendesk", "Zendesk", "ZD", 0xFF03363D, Kind.CRM, listOf("com.zendesk.android")),
+        // Email providers that connect with address + password (IMAP), plus their own apps' notifications.
+        AppInfo("yahoo", "Yahoo Mail", "Y", 0xFF6001D2, Kind.EMAIL, listOf("com.yahoo.mobile.client.android.mail"), Source.IMAP),
+        AppInfo("icloud", "iCloud Mail", "iC", 0xFF3B82F6, Kind.EMAIL, emptyList(), Source.IMAP),
+        AppInfo("gmx", "GMX Mail", "GX", 0xFF1C449B, Kind.EMAIL, listOf("de.gmx.mobile.android.mail"), Source.IMAP),
+        AppInfo("aol", "AOL Mail", "Ao", 0xFF39394D, Kind.EMAIL, listOf("com.aol.mobile.aolapp"), Source.IMAP),
+        AppInfo("zohomail", "Zoho Mail", "ZM", 0xFFE42527, Kind.EMAIL, listOf("com.zoho.mail"), Source.IMAP),
+        AppInfo("fastmail", "Fastmail", "F", 0xFF0067B9, Kind.EMAIL, listOf("com.fastmail.app"), Source.IMAP),
+        AppInfo("yandex", "Yandex Mail", "Ya", 0xFFFC3F1D, Kind.EMAIL, listOf("ru.yandex.mail"), Source.IMAP),
+        AppInfo("imap", "Other email (IMAP)", "@", 0xFF475569, Kind.EMAIL, listOf("com.samsung.android.email.provider", "me.bluemail.mail", "com.readdle.spark"), Source.IMAP),
+        // More apps read from notifications (also found by searching installed apps).
+        AppInfo("instagram", "Instagram", "Ig", 0xFFC13584, Kind.CHAT, listOf("com.instagram.android")),
+        AppInfo("facebook", "Facebook", "Fb", 0xFF1877F2, Kind.CHAT, listOf("com.facebook.katana")),
+        AppInfo("x", "X (Twitter)", "X", 0xFF111111, Kind.CHAT, listOf("com.twitter.android")),
+        AppInfo("wechat", "WeChat", "Wc", 0xFF07C160, Kind.CHAT, listOf("com.tencent.mm")),
+        AppInfo("line", "LINE", "L", 0xFF06C755, Kind.CHAT, listOf("jp.naver.line.android")),
+        AppInfo("threema", "Threema", "Th", 0xFF05A63F, Kind.CHAT, listOf("ch.threema.app")),
+        AppInfo("element", "Element", "E", 0xFF0DBD8B, Kind.TEAM, listOf("im.vector.app")),
+        AppInfo("mattermost", "Mattermost", "Mm", 0xFF1E325C, Kind.TEAM, listOf("com.mattermost.rn")),
+        AppInfo("webex", "Webex", "Wx", 0xFF0B5CFF, Kind.TEAM, listOf("com.cisco.wx2.android")),
+        AppInfo("zoom", "Zoom", "Zm", 0xFF0B5CFF, Kind.TEAM, listOf("us.zoom.videomeetings")),
+        AppInfo("monday", "monday.com", "Mo", 0xFFFF3D57, Kind.ISSUE, listOf("com.monday.monday")),
+        AppInfo("clickup", "ClickUp", "Cu", 0xFF7B68EE, Kind.ISSUE, listOf("co.clickup.app")),
+        AppInfo("pipedrive", "Pipedrive", "Pd", 0xFF017737, Kind.CRM, listOf("com.pipedrive")),
     )
+
+    // Apps the user added by searching their phone (kept in UserData, registered at start-up).
+    private val custom = java.util.concurrent.ConcurrentHashMap<String, AppInfo>()
+    private val customByPackage = java.util.concurrent.ConcurrentHashMap<String, AppInfo>()
+
+    fun setCustom(list: List<AppInfo>) {
+        custom.clear(); customByPackage.clear()
+        list.forEach { a -> custom[a.id] = a; a.packages.forEach { customByPackage[it] = a } }
+    }
+
+    /** Built-in apps plus the ones the user added. */
+    val catalog: List<AppInfo> get() = all + custom.values
+
+    /** A colour for an app the user added, stable for its name. */
+    fun colorFor(name: String): Long {
+        val palette = listOf(0xFF0F766E, 0xFF7C3AED, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF15803D, 0xFF9333EA, 0xFF0369A1)
+        return palette[Math.floorMod(name.hashCode(), palette.size)]
+    }
+
+    /**
+     * Search score for typing an app's name: 100 exact, 80 name starts with it, 60 a word starts with it,
+     * 40 contains it, 20 letters in order (e.g. "wapp" → WhatsApp); 0 = no match.
+     */
+    fun score(name: String, query: String, packageName: String = ""): Int {
+        val n = name.lowercase().trim(); val q = query.lowercase().trim()
+        if (q.isEmpty()) return 1
+        return when {
+            n == q -> 100
+            n.startsWith(q) -> 80
+            n.split(' ', '-', '.', '(').any { it.startsWith(q) } -> 60
+            n.contains(q) -> 40
+            packageName.lowercase().contains(q) -> 30
+            q.length >= 3 && isSubsequence(q, n) -> 20
+            else -> 0
+        }
+    }
+
+    private fun isSubsequence(q: String, s: String): Boolean {
+        var i = 0
+        for (c in s) if (i < q.length && c == q[i]) i++
+        return i == q.length
+    }
     private val byId = all.associateBy { it.id }
     private val byPackage = all.flatMap { a -> a.packages.map { it to a } }.toMap()
 
-    fun get(id: String): AppInfo = byId[id] ?: AppInfo(id, id.replaceFirstChar { it.uppercase() }, id.take(1).uppercase(), 0xFF475569, Kind.CHAT, emptyList())
-    fun forPackage(pkg: String): AppInfo? = byPackage[pkg]
-    val packages: Set<String> get() = byPackage.keys
+    fun get(id: String): AppInfo = byId[id] ?: custom[id] ?: AppInfo(id, id.replaceFirstChar { it.uppercase() }, id.take(1).uppercase(), 0xFF475569, Kind.CHAT, emptyList())
+    fun forPackage(pkg: String): AppInfo? = byPackage[pkg] ?: customByPackage[pkg]
+    val packages: Set<String> get() = byPackage.keys + customByPackage.keys
 }

@@ -153,7 +153,13 @@ class AuthManager(private val context: Context, private val repo: Repository, pr
     fun meta(account: AccountEntity): JsonObject =
         runCatching { Http.json.parseToJsonElement(account.meta).jsonObject }.getOrDefault(JsonObject(emptyMap()))
 
+    /** Passwords for email accounts (IMAP/SMTP), encrypted like the sign-in tokens. */
+    fun saveSecret(key: String, value: String) = prefs.edit().putString("secret:$key", value).apply()
+    fun secret(key: String): String? = prefs.getString("secret:$key", null)
+    private fun removeSecret(key: String) = prefs.edit().remove("secret:$key").apply()
+
     suspend fun signOut(account: AccountEntity) {
+        meta(account)["secretKey"]?.jsonPrimitive?.content?.let { removeSecret(it) }
         val key = meta(account)["tokenKey"]?.jsonPrimitive?.content
         repo.removeAccount(account)
         // Microsoft tokens are shared by Outlook and Teams: keep them while either remains.

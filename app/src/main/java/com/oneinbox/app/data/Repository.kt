@@ -109,6 +109,7 @@ class Repository(
         db.accounts().observe(),
         combine(store.settings, store.user, learnerVersion) { s, u, _ -> s to u },
     ) { msgs, rules, sent, accounts, (settings, user) ->
+        com.oneinbox.app.domain.Apps.setCustom(user.customApps.map { it.toApp() })
         val domainRules = rules.map { it.toDomain() }
         val brain = Brain(
             rules = domainRules,

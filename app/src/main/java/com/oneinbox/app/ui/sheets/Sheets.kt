@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneinbox.app.data.InboxState
+import com.oneinbox.app.data.appId
 import com.oneinbox.app.data.Repository
 import com.oneinbox.app.domain.Apps
 import com.oneinbox.app.domain.ConvFilter
@@ -247,7 +248,7 @@ fun SnoozeSheet(vm: MainViewModel, ids: List<String>) {
 fun FilterForm(st: InboxState, f: Filter, onChange: (Filter) -> Unit) {
     val now = System.currentTimeMillis()
     val visible = st.brain.visible(st.messages, now)
-    val apps = (visible.map { it.appId } + st.accounts.map { it.source.lowercase() }.filter { it != "notification" }).distinct()
+    val apps = (visible.map { it.appId } + st.accounts.map { it.appId }).distinct()
     val senders = visible.map { st.brain.canon(it.from) }.distinct().sorted()
     val groups = visible.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
     fun <T> toggle(set: Set<T>, v: T) = if (v in set) set - v else set + v

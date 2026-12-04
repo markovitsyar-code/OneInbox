@@ -15,6 +15,7 @@ class SyncEngine(
     private val gmail: GmailConnector,
     private val outlook: OutlookConnector,
     private val teams: TeamsConnector,
+    private val imap: ImapConnector,
     private val notifier: Notifier,
 ) {
     private val mutex = Mutex()
@@ -30,6 +31,7 @@ class SyncEngine(
                     Source.GMAIL -> gmail.fetch(acc)
                     Source.OUTLOOK -> outlook.fetch(acc)
                     Source.TEAMS -> teams.fetch(acc)
+                    Source.IMAP -> imap.fetch(acc)
                     Source.NOTIFICATION -> emptyList()
                 }
                 val added = repo.ingest(msgs)
@@ -65,8 +67,6 @@ class SyncEngine(
      * (e.g. the Outlook app's notification for an email that Outlook sync already has).
      */
     suspend fun duplicatesApiMessage(n: Message): Boolean {
-        val app = Apps.get(n.appId)
-        if (app.api == null || repo.accounts().none { it.source == app.api.name }) return false
         val window = repo.inWindow(n.appId, n.ts - 45 * 60_000L, n.ts + 45 * 60_000L).filter { it.source != Source.NOTIFICATION }
         return window.any { api ->
             val sameSender = api.from.equals(n.from, true) || api.from.contains(n.from, true) || n.from.contains(api.from, true)

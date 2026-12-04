@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneinbox.app.auth.Provider
+import com.oneinbox.app.data.appId
 import com.oneinbox.app.data.Mode
 import com.oneinbox.app.data.NotifyLevel
 import com.oneinbox.app.data.SwipeAction
@@ -208,9 +209,11 @@ fun SettingsScreen(vm: MainViewModel) {
             }
             TextButton(onClick = { ctx.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text(if (listenerOn) "Manage" else "Turn on") }
         }
-        Label("Full connections")
+        Button(onClick = { vm.go(Screen.AddApp) }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Icon(Icons.Outlined.Add, null); Text("  Add an app or account") }
+        Text("Type an app's name — your phone's apps, email providers and known apps are suggested.", color = p.muted, fontSize = 12.sp)
+        Label("Connected accounts")
         st.accounts.sortedBy { it.source }.forEach { a ->
-            val appId = when (a.source) { "GMAIL" -> "gmail"; "OUTLOOK" -> "outlook"; else -> "teams" }
+            val appId = a.appId
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppTile(appId, 28.dp, warn = a.health == "expired")
                 Column(Modifier.weight(1f)) {
@@ -218,25 +221,29 @@ fun SettingsScreen(vm: MainViewModel) {
                     Text("${a.address} · ${if (a.health == "expired") "sign-in expired" else "syncing"}", color = if (a.health == "expired") p.important else p.muted, fontSize = 12.sp)
                 }
                 if (a.health == "expired") TextButton(onClick = {
-                    val prov = if (a.source == "GMAIL") Provider.GOOGLE else Provider.MICROSOFT
-                    vm.signInIntent(prov)?.let { pending = prov; signIn.launch(it) }
+                    if (a.source == "IMAP") vm.go(Screen.EmailAccount(fixAccount = a.id))
+                    else {
+                        val prov = if (a.source == "GMAIL") Provider.GOOGLE else Provider.MICROSOFT
+                        vm.signInIntent(prov)?.let { pending = prov; signIn.launch(it) }
+                    }
                 }) { Text("Fix") }
                 TextButton(onClick = { vm.signOut(a) }) { Text("Remove") }
             }
         }
+        if (st.accounts.isEmpty()) Text("None yet.", color = p.muted, fontSize = 13.sp)
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.signInIntent(Provider.GOOGLE)?.let { pending = Provider.GOOGLE; signIn.launch(it) } }, Modifier.weight(1f)) { Text("Add Gmail") }
-            Button(onClick = { vm.signInIntent(Provider.MICROSOFT)?.let { pending = Provider.MICROSOFT; signIn.launch(it) } }, Modifier.weight(1f)) { Text("Add Outlook + Teams") }
+            OutlinedButton(onClick = { vm.signInIntent(Provider.GOOGLE)?.let { pending = Provider.GOOGLE; signIn.launch(it) } }, Modifier.weight(1f)) { Text("Sign in with Google") }
+            OutlinedButton(onClick = { vm.signInIntent(Provider.MICROSOFT)?.let { pending = Provider.MICROSOFT; signIn.launch(it) } }, Modifier.weight(1f)) { Text("Sign in with Microsoft") }
         }
         TextButton(onClick = { vm.syncNow() }) { Text("Check for new messages now") }
         Label("Apps read from notifications · tap to mute")
         ChipFlow {
-            Apps.all.filter { it.api == null || it.id == "teams" }.forEach { a ->
+            Apps.catalog.filter { it.packages.isNotEmpty() }.forEach { a ->
                 val muted = a.id in s.mutedApps
                 Pill(a.name + if (muted) " (muted)" else "", !muted, { vm.settings { st2 -> st2.copy(mutedApps = if (muted) st2.mutedApps - a.id else st2.mutedApps + a.id) } })
             }
         }
-        Text("Coming in a later version: full Slack, Jira, Confluence and Zoho CRM connections (status changes, assignees, deal stages). Until then they're read from notifications.",
+        Text("Coming in a later version: full Slack, Jira, Confluence and Zoho CRM connections (status changes, assignees, deal stages). Until then they're read from notifications. Gmail, Outlook and Teams notifications are skipped when the same message already came through their connection.",
             color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
 
         // ---------- categories & labels ----------

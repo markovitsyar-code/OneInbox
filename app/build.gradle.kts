@@ -40,10 +40,25 @@ android {
         manifestPlaceholders["googleRedirectScheme"] = googleRedirectScheme
     }
 
+    // One fixed key, so every build installs over the previous one and Google sign-in can trust its fingerprint.
+    // CI can override it with its own key through environment variables (see .github/workflows/build.yml).
+    signingConfigs {
+        create("shared") {
+            storeFile = System.getenv("ONEINBOX_KEYSTORE")?.let { file(it) } ?: rootProject.file("keystore/oneinbox-debug.jks")
+            storePassword = System.getenv("ONEINBOX_KEYSTORE_PASSWORD") ?: "oneinbox-debug"
+            keyAlias = System.getenv("ONEINBOX_KEY_ALIAS") ?: "oneinbox"
+            keyPassword = System.getenv("ONEINBOX_KEY_PASSWORD") ?: "oneinbox-debug"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("shared")
         }
     }
     compileOptions {
@@ -55,7 +70,9 @@ android {
         compose = true
         buildConfig = true
     }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/NOTICE.md", "/META-INF/LICENSE.md", "/META-INF/*.kotlin_module")
+    }
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
@@ -85,5 +102,7 @@ dependencies {
     implementation(libs.appauth)
     implementation(libs.security.crypto)
     implementation(libs.biometric)
+    implementation(libs.javamail)
+    implementation(libs.javamail.activation)
     testImplementation(libs.junit)
 }

@@ -3,8 +3,11 @@ package com.oneinbox.app.domain
 /** What kind of reply screen and options a source gets. */
 enum class Kind { EMAIL, TEAM, CHAT, ISSUE, WIKI, CRM }
 
-/** How a message reached One Inbox. API sources support full reply/sync; NOTIFICATION is read from Android notifications. */
-enum class Source { NOTIFICATION, GMAIL, OUTLOOK, TEAMS }
+/**
+ * How a message reached One Inbox. GMAIL/OUTLOOK/TEAMS = provider sign-in; IMAP = email address + password
+ * (or app password) entered in One Inbox; NOTIFICATION = read from Android notifications.
+ */
+enum class Source { NOTIFICATION, GMAIL, OUTLOOK, TEAMS, IMAP }
 
 enum class Rating(val key: String, val label: String, val order: Int) {
     IMPORTANT("important", "Important", 0),

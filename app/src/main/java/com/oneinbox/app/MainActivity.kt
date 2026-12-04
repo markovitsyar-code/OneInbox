@@ -92,6 +92,8 @@ class MainActivity : FragmentActivity() {
                             is Screen.Contact -> ContactScreen(vm, sc.name)
                             Screen.Rules -> RulesScreen(vm)
                             Screen.Learned -> LearnedScreen(vm)
+                            Screen.AddApp -> com.oneinbox.app.ui.connect.AddAppScreen(vm)
+                            is Screen.EmailAccount -> com.oneinbox.app.ui.connect.EmailAccountScreen(vm, sc.appId, sc.fixAccount)
                         }
                         SheetHost(vm, st)
                         ToastHost(vm, Modifier.align(Alignment.BottomCenter))

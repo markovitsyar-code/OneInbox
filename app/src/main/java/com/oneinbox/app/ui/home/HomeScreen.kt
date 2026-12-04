@@ -70,6 +70,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneinbox.app.data.InboxState
 import com.oneinbox.app.data.SectionDto
+import com.oneinbox.app.data.appId
 import com.oneinbox.app.data.ThemeId
 import com.oneinbox.app.domain.Apps
 import com.oneinbox.app.domain.Rating
@@ -259,14 +260,14 @@ private fun Warnings(vm: MainViewModel, st: InboxState) {
 private fun AppBar(vm: MainViewModel, st: InboxState, waiting: List<com.oneinbox.app.domain.Message>) {
     val p = LocalPalette.current
     val g = st.user.globalFilter.toDomain()
-    val appsSeen = (st.messages.map { it.appId } + st.accounts.map { Source2App(it.source) }).distinct()
+    val appsSeen = (st.messages.map { it.appId } + st.accounts.map { it.appId }).distinct()
         .filter { it.isNotBlank() && it !in st.settings.mutedApps }
         .sortedByDescending { id -> waiting.count { it.appId == id } }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AppBarItem("All", if (g.apps.isEmpty()) p.accent else null, waiting.size, label = "All") { vm.setFilter(null, g.copy(apps = emptySet())) }
         appsSeen.forEach { id ->
             val on = id in g.apps
-            val expired = st.accounts.any { Source2App(it.source) == id && it.health == "expired" }
+            val expired = st.accounts.any { it.appId == id && it.health == "expired" }
             Column(
                 Modifier.width(48.dp).clickable { vm.toggleAppFilter(id) }.semantics { contentDescription = "${Apps.get(id).name}, ${waiting.count { it.appId == id }} unread" }
                     ,
@@ -281,7 +282,6 @@ private fun AppBar(vm: MainViewModel, st: InboxState, waiting: List<com.oneinbox
     }
 }
 
-private fun Source2App(source: String) = when (source) { "GMAIL" -> "gmail"; "OUTLOOK" -> "outlook"; "TEAMS" -> "teams"; else -> "" }
 
 @Composable
 private fun AppBarItem(text: String, ring: Color?, badge: Int, label: String, onClick: () -> Unit) {

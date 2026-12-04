@@ -1,0 +1,92 @@
+# Builds One Inbox on every push to main and publishes the APK as a GitHub release,
+# so it can be downloaded straight to a phone from the repository's "Releases" page.
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Optional: Google / Microsoft sign-in IDs, added under Settings › Secrets and variables › Actions.
+      # Without them the app still works; email accounts use address + password instead.
+      - name: Sign-in IDs from repository secrets
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+        run: |
+          : > secrets.properties
+          if [ -n "$GOOGLE_CLIENT_ID" ]; then echo "GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID" >> secrets.properties; fi
+          if [ -n "$MICROSOFT_CLIENT_ID" ]; then echo "MICROSOFT_CLIENT_ID=$MICROSOFT_CLIENT_ID" >> secrets.properties; fi
+
+      # Optional: your own private signing key instead of the one in keystore/ (base64 of a .jks file).
+      - name: Private signing key from repository secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            {
+              echo "ONEINBOX_KEYSTORE=$RUNNER_TEMP/release.jks"
+              echo "ONEINBOX_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ONEINBOX_KEY_ALIAS=$KEY_ALIAS"
+              echo "ONEINBOX_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Test and build
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug 2>&1 | tee build.log
+
+      - name: Name the APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk OneInbox-${{ github.run_number }}.apk
+
+      - name: Publish the APK as a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: One Inbox — build ${{ github.run_number }}
+          make_latest: "true"
+          files: OneInbox-${{ github.run_number }}.apk
+          body: |
+            Open this page on your Android phone, tap **OneInbox-${{ github.run_number }}.apk** under Assets, then open the downloaded file.
+            The first time, Android asks you to allow installing apps from your browser. Each new build installs over the previous one and keeps your data.
+
+      # When the build fails, keep its errors on the "ci-log" branch so they can be read and fixed.
+      - name: Save the build log
+        if: failure()
+        run: |
+          git config user.name "One Inbox CI"
+          git config user.email "ci@users.noreply.github.com"
+          grep -nE "^e: |error:|ERROR|FAILURE|What went wrong|Could not|> Task .*FAILED|warning: unresolved" build.log | head -400 > errors.txt || true
+          cp build.log full-build.log || true
+          git checkout --orphan ci-log
+          git rm -r -q --cached . || true
+          git add -f errors.txt full-build.log
+          git commit -q -m "Build log for run ${{ github.run_number }}"
+          git push -f origin ci-log
