@@ -61,7 +61,9 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug 2>&1 | tee build.log
+          # Retry once: public library servers sometimes answer "too many requests".
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug 2>&1 | tee build.log \
+            || { sleep 60; ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug 2>&1 | tee build.log; }
 
       - name: Name the APK
         run: cp app/build/outputs/apk/debug/app-debug.apk OneInbox-${{ github.run_number }}.apk
