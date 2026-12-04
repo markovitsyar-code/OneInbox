@@ -60,7 +60,7 @@ import kotlinx.coroutines.delay
 
 /** FragmentActivity so BiometricPrompt can show the app-lock prompt. */
 class MainActivity : FragmentActivity() {
-    private val vm: MainViewModel by viewModels()
+    internal val vm: MainViewModel by viewModels()
     private var startedOnce = false
 
     override fun onCreate(savedInstanceState: Bundle?) {

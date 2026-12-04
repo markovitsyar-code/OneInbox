@@ -18,8 +18,14 @@ biometric = "1.1.0"
 coroutines = "1.8.1"
 junit = "4.13.2"
 javamail = "1.6.7"
+testRunner = "1.6.2"
+testCore = "1.6.1"
+testExt = "1.2.1"
 
 [libraries]
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "testRunner" }
+androidx-test-core = { module = "androidx.test:core-ktx", version.ref = "testCore" }
+androidx-test-ext = { module = "androidx.test.ext:junit", version.ref = "testExt" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
