@@ -82,7 +82,10 @@ class MainActivity : FragmentActivity() {
             LaunchedEffect(s.fullScreen) { applyFullScreen(s.fullScreen) }
             LaunchedEffect(s.appLock, st.loaded) { if (st.loaded && s.appLock && !startedOnce) { vm.locked = true }; if (st.loaded) startedOnce = true }
             OneInboxTheme(s.theme, s.mode, s.textScale) {
-                CompositionLocalProvider(LocalLayoutDirection provides if (s.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (s.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                    com.oneinbox.app.ui.LocalFullScreen provides s.fullScreen,
+                ) {
                     val p = LocalPalette.current
                     Box(Modifier.fillMaxSize().background(p.bg)) {
                         BackHandler(enabled = vm.sheet != null || vm.selection != null || vm.stack.size > 1) {

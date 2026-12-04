@@ -213,12 +213,38 @@ fun Page(title: String, subtitle: String = "", onBack: () -> Unit, actions: @Com
     }
 }
 
+/** True when Android's Back / Home / Recents bar should stay hidden (Settings › Full screen). */
+val LocalFullScreen = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** Sheets open in their own window: hide the Android buttons there too when full screen is on. */
+@Composable
+private fun HideNavigationInSheet() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val full = LocalFullScreen.current
+    androidx.compose.runtime.SideEffect {
+        if (!full) return@SideEffect
+        var v: android.view.View? = view
+        var window: android.view.Window? = null
+        while (v != null && window == null) {
+            window = (v as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            v = v.parent as? android.view.View
+        }
+        window?.let { w ->
+            androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply {
+                systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+            }
+        }
+    }
+}
+
 /** Bottom sheet with a title, a close button and scrolling content. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SheetFrame(title: String, subtitle: String = "", onDismiss: () -> Unit, footer: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPalette.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {
+        HideNavigationInSheet()
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
