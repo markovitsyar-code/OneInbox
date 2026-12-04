@@ -20,13 +20,13 @@ object Apps {
         AppInfo("outlook", "Outlook", "O", 0xFF0F6CBD, Kind.EMAIL, listOf("com.microsoft.office.outlook"), Source.OUTLOOK),
         AppInfo("gmail", "Gmail", "G", 0xFFC5221F, Kind.EMAIL, listOf("com.google.android.gm"), Source.GMAIL),
         AppInfo("teams", "Teams", "T", 0xFF5B5FC7, Kind.TEAM, listOf("com.microsoft.teams"), Source.TEAMS),
-        AppInfo("slack", "Slack", "S", 0xFF611F69, Kind.TEAM, listOf("com.Slack")),
+        AppInfo("slack", "Slack", "S", 0xFF611F69, Kind.TEAM, listOf("com.Slack"), Source.SLACK),
         AppInfo("whatsapp", "WhatsApp", "W", 0xFF128C7E, Kind.CHAT, listOf("com.whatsapp", "com.whatsapp.w4b")),
         AppInfo("viber", "Viber", "V", 0xFF7360F2, Kind.CHAT, listOf("com.viber.voip")),
         AppInfo("skype", "Skype", "K", 0xFF0078D4, Kind.CHAT, listOf("com.skype.raider", "com.skype.m2")),
-        AppInfo("jira", "Jira", "J", 0xFF0052CC, Kind.ISSUE, listOf("com.atlassian.android.jira.core")),
-        AppInfo("confluence", "Confluence", "C", 0xFF1868DB, Kind.WIKI, listOf("com.atlassian.android.confluence.core")),
-        AppInfo("zoho", "Zoho CRM", "Z", 0xFFC8202F, Kind.CRM, listOf("com.zoho.crm")),
+        AppInfo("jira", "Jira", "J", 0xFF0052CC, Kind.ISSUE, listOf("com.atlassian.android.jira.core"), Source.JIRA),
+        AppInfo("confluence", "Confluence", "C", 0xFF1868DB, Kind.WIKI, listOf("com.atlassian.android.confluence.core"), Source.CONFLUENCE),
+        AppInfo("zoho", "Zoho CRM", "Z", 0xFFC8202F, Kind.CRM, listOf("com.zoho.crm"), Source.ZOHO),
         AppInfo("telegram", "Telegram", "Tg", 0xFF1C7FC7, Kind.CHAT, listOf("org.telegram.messenger", "org.telegram.messenger.web")),
         AppInfo("signal", "Signal", "Si", 0xFF3A76F0, Kind.CHAT, listOf("org.thoughtcrime.securesms")),
         AppInfo("messenger", "Messenger", "M", 0xFF0866FF, Kind.CHAT, listOf("com.facebook.orca")),
@@ -65,6 +65,20 @@ object Apps {
         AppInfo("clickup", "ClickUp", "Cu", 0xFF7B68EE, Kind.ISSUE, listOf("co.clickup.app")),
         AppInfo("pipedrive", "Pipedrive", "Pd", 0xFF017737, Kind.CRM, listOf("com.pipedrive")),
     )
+
+    /**
+     * The full (non-notification) way to connect an app, if it has one:
+     * "google", "microsoft", "imap" (address + password), "atlassian", "slack", "zoho".
+     */
+    fun fullConnection(appId: String): String? = when (get(appId).api) {
+        Source.GMAIL -> "google"
+        Source.OUTLOOK, Source.TEAMS -> "microsoft"
+        Source.IMAP -> "imap"
+        Source.JIRA, Source.CONFLUENCE -> "atlassian"
+        Source.SLACK -> "slack"
+        Source.ZOHO -> "zoho"
+        else -> null
+    }
 
     // Apps the user added by searching their phone (kept in UserData, registered at start-up).
     private val custom = java.util.concurrent.ConcurrentHashMap<String, AppInfo>()

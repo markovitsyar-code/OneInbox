@@ -29,6 +29,10 @@ class Jobs(private val context: Context) {
 
     fun syncNow() = wm.enqueueUniqueWork("sync-now", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<SyncWorker>().build())
 
+    /** A sync a few seconds from now; repeated calls while one is waiting are merged. */
+    fun syncSoon() = wm.enqueueUniqueWork("sync-soon", ExistingWorkPolicy.KEEP,
+        OneTimeWorkRequestBuilder<SyncWorker>().setInitialDelay(5, TimeUnit.SECONDS).build())
+
     /** Runs housekeeping at the next snooze end / scheduled send (whichever is first). */
     suspend fun scheduleTick() {
         val c = (context.applicationContext as OneInboxApp).container

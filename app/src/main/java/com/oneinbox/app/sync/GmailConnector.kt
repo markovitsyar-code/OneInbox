@@ -107,10 +107,10 @@ class GmailConnector(
                 else -> replyTo
             }
         }
-        val cc = r.cc.ifBlank {
-            if (r.mode == ReplyMode.REPLY_ALL) (splitList(h["to"]) + splitList(h["cc"]))
-                .filter { !it.lowercase().contains(me) && !replyTo.contains(it) }.joinToString(", ") else ""
-        }
+        // Reply all: everyone else on the thread, plus anyone the user added.
+        val threadCc = if (r.mode == ReplyMode.REPLY_ALL) (splitList(h["to"]) + splitList(h["cc"]))
+            .filter { !it.lowercase().contains(me) && !replyTo.contains(it) } else emptyList()
+        val cc = (threadCc + splitList(r.cc)).distinctBy { it.lowercase() }.joinToString(", ")
         val subject = r.subject.ifBlank {
             val s = h["subject"].orEmpty().replace(Regex("^((re|fwd?):\\s*)+", RegexOption.IGNORE_CASE), "")
             (if (r.mode == ReplyMode.FORWARD) "Fwd: " else "Re: ") + s

@@ -47,7 +47,14 @@ class NotificationIngestService : NotificationListenerService() {
         val container = (application as OneInboxApp).container
         scope.launch {
             val settings = container.store.current()
-            if (app.id in settings.mutedApps) return@launch
+            // Before the connected list exists (right after updating), keep reading every app as before.
+            val connected = !settings.appsChosen || app.id.startsWith("c_") || app.id in settings.connectedApps
+            if (!connected || app.id in settings.mutedApps) return@launch
+            // An app that also has a full connection: fetch the real message now, so it can be answered from One Inbox.
+            val hasAccount = container.repo.accounts().any { it.appId == app.id }
+            if (hasAccount) container.jobs.syncSoon()
+            // Email comes in complete through its connection; notifications would only duplicate it.
+            if (hasAccount && app.kind == Kind.EMAIL) return@launch
             val parsed = NotificationParser.parse(sbn, app, settings.myNames) ?: return@launch
             val deduped = parsed.filterNot { container.sync.duplicatesApiMessage(it) }
             container.repo.ingest(deduped)

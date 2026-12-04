@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,6 +79,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val ctx = LocalContext.current
     var pending by remember { mutableStateOf<Provider?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var manage by remember { mutableStateOf<String?>(null) }
     val signIn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         pending?.let { vm.completeSignIn(it, res.data) }; pending = null
     }
@@ -120,15 +122,17 @@ fun SettingsScreen(vm: MainViewModel) {
         Segmented(listOf(0.9f to "Small", 1f to "Medium", 1.15f to "Large"), s.textScale) { v -> vm.settings { it.copy(textScale = v) } }
         SwitchRow("Compact rows", s.compact, "Fit more messages on screen") { v -> vm.settings { it.copy(compact = v) } }
         SwitchRow("Right-to-left layout", s.rtl, "For Hebrew and Arabic") { v -> vm.settings { it.copy(rtl = v) } }
+        SwitchRow("Full screen", s.fullScreen, "Hides Android's Back, Home and Recents buttons; swipe up from the bottom edge to show them") { v -> vm.settings { it.copy(fullScreen = v) } }
 
         // ---------- home screen ----------
         SectionTitle("Home screen sections")
         Text("Rename, reorder or remove. On the home screen, drag the bar between sections to resize, tap a title to collapse, or maximize one.", color = p.muted, fontSize = 12.sp)
         st.user.sections.forEachIndexed { i, sec ->
-            var name by remember(sec.id) { mutableStateOf(sec.title) }
+            val fallback = defaultTitle(sec.type, s.recentDays)
+            var name by remember(sec.id) { mutableStateOf(sec.title.ifBlank { fallback }) }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(name, { name = it; vm.renameSection(sec.id, it) }, Modifier.weight(1f), singleLine = true,
-                    placeholder = { Text(defaultTitle(sec.type, s.recentDays)) }, label = { Text("Section ${i + 1}") })
+                OutlinedTextField(name, { name = it; vm.renameSection(sec.id, if (it.trim() == fallback) "" else it) }, Modifier.weight(1f), singleLine = true,
+                    placeholder = { Text(fallback) }, label = { Text(kindLabel(sec.type)) })
                 IconButton(onClick = { vm.moveSection(i, -1) }, enabled = i > 0) { Icon(Icons.Outlined.KeyboardArrowUp, "Move up") }
                 IconButton(onClick = { vm.moveSection(i, 1) }, enabled = i < st.user.sections.size - 1) { Icon(Icons.Outlined.KeyboardArrowDown, "Move down") }
                 IconButton(onClick = { vm.removeSection(sec.id) }) { Icon(Icons.Outlined.Delete, "Remove section") }
@@ -211,7 +215,8 @@ fun SettingsScreen(vm: MainViewModel) {
         }
         Button(onClick = { vm.go(Screen.AddApp) }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Icon(Icons.Outlined.Add, null); Text("  Add an app or account") }
         Text("Type an app's name — your phone's apps, email providers and known apps are suggested.", color = p.muted, fontSize = 12.sp)
-        Label("Connected accounts")
+
+        Label("Connected accounts · full connection")
         st.accounts.sortedBy { it.source }.forEach { a ->
             val appId = a.appId
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -221,30 +226,39 @@ fun SettingsScreen(vm: MainViewModel) {
                     Text("${a.address} · ${if (a.health == "expired") "sign-in expired" else "syncing"}", color = if (a.health == "expired") p.important else p.muted, fontSize = 12.sp)
                 }
                 if (a.health == "expired") TextButton(onClick = {
-                    if (a.source == "IMAP") vm.go(Screen.EmailAccount(fixAccount = a.id))
-                    else {
-                        val prov = if (a.source == "GMAIL") Provider.GOOGLE else Provider.MICROSOFT
-                        vm.signInIntent(prov)?.let { pending = prov; signIn.launch(it) }
+                    when (a.source) {
+                        "IMAP" -> vm.go(Screen.EmailAccount(fixAccount = a.id))
+                        "JIRA", "CONFLUENCE" -> vm.go(Screen.ConnectService("atlassian", a.id))
+                        "SLACK" -> vm.go(Screen.ConnectService("slack", a.id))
+                        "ZOHO" -> vm.go(Screen.ConnectService("zoho", a.id))
+                        else -> {
+                            val prov = if (a.source == "GMAIL") Provider.GOOGLE else Provider.MICROSOFT
+                            vm.signInIntent(prov)?.let { pending = prov; signIn.launch(it) }
+                        }
                     }
                 }) { Text("Fix") }
                 TextButton(onClick = { vm.signOut(a) }) { Text("Remove") }
             }
         }
-        if (st.accounts.isEmpty()) Text("None yet.", color = p.muted, fontSize = 13.sp)
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.signInIntent(Provider.GOOGLE)?.let { pending = Provider.GOOGLE; signIn.launch(it) } }, Modifier.weight(1f)) { Text("Sign in with Google") }
-            OutlinedButton(onClick = { vm.signInIntent(Provider.MICROSOFT)?.let { pending = Provider.MICROSOFT; signIn.launch(it) } }, Modifier.weight(1f)) { Text("Sign in with Microsoft") }
-        }
-        TextButton(onClick = { vm.syncNow() }) { Text("Check for new messages now") }
-        Label("Apps read from notifications · tap to mute")
-        ChipFlow {
-            Apps.catalog.filter { it.packages.isNotEmpty() }.forEach { a ->
-                val muted = a.id in s.mutedApps
-                Pill(a.name + if (muted) " (muted)" else "", !muted, { vm.settings { st2 -> st2.copy(mutedApps = if (muted) st2.mutedApps - a.id else st2.mutedApps + a.id) } })
+        if (st.accounts.isEmpty()) Text("None yet. Email accounts, Microsoft (Outlook + Teams), Jira, Confluence, Slack and Zoho CRM can be connected fully from Add an app or account.", color = p.muted, fontSize = 13.sp)
+
+        Label("Apps read from notifications · tap to manage")
+        val notifApps = (st.settings.connectedApps.map { Apps.get(it) } + st.user.customApps.map { it.toApp() }).distinctBy { it.id }.sortedBy { it.name.lowercase() }
+        notifApps.forEach { a ->
+            val paused = a.id in s.mutedApps
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { manage = a.id }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppTile(a.id, 28.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(a.name, color = p.text)
+                    Text(if (paused) "Paused" else if (st.accounts.any { it.appId == a.id }) "Notifications trigger an instant check" else "New messages as they arrive", color = if (paused) p.important else p.muted, fontSize = 12.sp)
+                }
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Manage ${a.name}", tint = p.muted)
             }
         }
-        Text("Coming in a later version: full Slack, Jira, Confluence and Zoho CRM connections (status changes, assignees, deal stages). Until then they're read from notifications. Gmail, Outlook and Teams notifications are skipped when the same message already came through their connection.",
+        if (notifApps.isEmpty()) Text("None yet.", color = p.muted, fontSize = 13.sp)
+        Text("Apps read from notifications show only messages that arrive while One Inbox is connected — older history comes only through a full connection.",
             color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+        TextButton(onClick = { vm.refresh() }) { Text(if (vm.syncing) "Checking…" else "Check for new messages now") }
 
         // ---------- categories & labels ----------
         SectionTitle("Categories")
@@ -268,7 +282,12 @@ fun SettingsScreen(vm: MainViewModel) {
 
         SectionTitle("Security")
         SwitchRow("App lock", s.appLock, "Fingerprint, face or screen lock to open") { v -> vm.settings { it.copy(appLock = v) } }
-        if (s.appLock) TextButton(onClick = { vm.locked = true }) { Text("Lock now") }
+        if (s.appLock) {
+            choice("Lock after leaving One Inbox for") {
+                ChipFlow { listOf(0 to "Immediately", 30 to "30 seconds", 60 to "1 minute", 300 to "5 minutes").forEach { (v, l) -> Pill(l, s.lockAfterSeconds == v, { vm.settings { it.copy(lockAfterSeconds = v) } }) } }
+            }
+            TextButton(onClick = { vm.locked = true }) { Text("Lock now") }
+        }
 
         SectionTitle("Email signature")
         var sig by remember { mutableStateOf(s.signature) }
@@ -284,9 +303,16 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
             }) { Text("Copy") }
         }
-        Text("Messages, sign-ins and what the app learns stay on this phone. Nothing is sent anywhere except to Google and Microsoft when you reply or sync.",
+        Text("Messages, passwords, sign-ins and what the app learns stay on this phone. Nothing is sent anywhere except to the services you connect, when you reply or sync.",
             color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
     }
+    manage?.let { id -> com.oneinbox.app.ui.connect.ManageAppSheet(vm, id) { manage = null } }
+}
+
+/** What kind of section it is, shown above its name. */
+private fun kindLabel(type: String) = when (type) {
+    "unread" -> "Unread messages"; "all" -> "Recent messages"; "body" -> "Message preview"
+    "others" -> "Waiting on others"; "snoozed" -> "Snoozed"; else -> "Your filter"
 }
 
 private fun defaultTitle(type: String, days: Int) = when (type) {

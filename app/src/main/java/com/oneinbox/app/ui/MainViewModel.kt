@@ -45,6 +45,8 @@ sealed interface Screen {
     data object AddApp : Screen
     /** Email + password form. [appId] picks the provider's settings; [fixAccount] re-enters a password. */
     data class EmailAccount(val appId: String? = null, val fixAccount: String? = null) : Screen
+    /** Token-based connections: "atlassian" (Jira + Confluence), "slack", "zoho", "microsoft" (app ID). */
+    data class ConnectService(val service: String, val fixAccount: String? = null) : Screen
 }
 
 /** An app installed on the phone, for the "add an app" search. */
@@ -272,11 +274,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun completeSignIn(p: Provider, data: Intent?) = viewModelScope.launch {
         if (data == null) { say("Sign-in cancelled"); return@launch }
         c.auth.completeSignIn(p, data)
-            .onSuccess { say("Connected ${it.first().address} — syncing…"); c.jobs.syncNow() }
+            .onSuccess {
+                stack = stack.filterNot { s -> s is Screen.ConnectService || s is Screen.AddApp }.ifEmpty { listOf(Screen.Home) }
+                say("Connected ${it.first().address} — getting your messages…"); refresh()
+            }
             .onFailure { say("Sign-in failed: ${it.message}") }
     }
     fun signOut(a: AccountEntity) = viewModelScope.launch { c.auth.signOut(a); say("${a.address} removed") }
-    fun syncNow() { c.jobs.syncNow(); say("Checking for new messages…") }
+    fun syncNow() = refresh()
 
     fun exportSettings(onReady: (String) -> Unit) = viewModelScope.launch { onReady(c.store.exportJson()) }
 
@@ -312,11 +317,73 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeCustomApp(id: String) = user { u -> u.copy(customApps = u.customApps.filterNot { it.id == id }) }
 
-    /** Reads a built-in app from its notifications (removes it from the muted list). */
-    fun useNotifications(appId: String) {
-        settings { it.copy(mutedApps = it.mutedApps - appId) }
-        say("${com.oneinbox.app.domain.Apps.get(appId).name} is read from its notifications")
+    /** Starts reading a built-in app from its notifications and lists it under Connected apps. */
+    fun connectApp(appId: String) {
+        settings { it.copy(connectedApps = it.connectedApps + appId, mutedApps = it.mutedApps - appId, appsChosen = true) }
+        say("${com.oneinbox.app.domain.Apps.get(appId).name} connected — new messages arrive from its notifications")
     }
+
+    /** Stops reading an app's notifications and removes it from the list (its messages stay until cleaned up). */
+    fun disconnectApp(appId: String) {
+        if (appId.startsWith("c_")) removeCustomApp(appId)
+        settings { it.copy(connectedApps = it.connectedApps - appId, mutedApps = it.mutedApps - appId) }
+        say("${com.oneinbox.app.domain.Apps.get(appId).name} removed")
+    }
+
+    fun setPaused(appId: String, paused: Boolean) =
+        settings { it.copy(mutedApps = if (paused) it.mutedApps + appId else it.mutedApps - appId) }
+
+    /** First start after updating: the connected list starts as the known apps on this phone that were being read. */
+    private fun fillConnectedApps() = viewModelScope.launch {
+        val s = c.store.current()
+        if (s.appsChosen) return@launch
+        val ids = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val pm = getApplication<Application>().packageManager
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val pkgs = pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName }.toSet()
+            val seen = c.repo.loaded().messages.filter { it.source == com.oneinbox.app.domain.Source.NOTIFICATION }.map { it.appId }.toSet()
+            com.oneinbox.app.domain.Apps.all.filter { a -> a.kind != com.oneinbox.app.domain.Kind.EMAIL || a.id in seen }
+                .filter { a -> (a.packages.any { it in pkgs } && a.id !in s.mutedApps) || a.id in seen }.map { it.id }.toSet()
+        }
+        settings { it.copy(connectedApps = it.connectedApps + ids, appsChosen = true) }
+    }
+
+    init { fillConnectedApps() }
+
+    // ---------------- refresh ----------------
+
+    var syncing by mutableStateOf(false); private set
+
+    /** Checks every connected account now and says what came in. */
+    fun refresh() {
+        if (syncing) return
+        syncing = true
+        viewModelScope.launch {
+            val r = runCatching { c.sync.syncAll() }.getOrNull()
+            syncing = false
+            val accounts = state.value.accounts
+            say(when {
+                r == null -> "Couldn't check — are you online?"
+                accounts.isEmpty() -> "Up to date. Apps read from notifications show new messages as they arrive"
+                r.failedAccounts.isNotEmpty() -> "${r.newMessages} new · couldn't reach ${r.failedAccounts.size} account${if (r.failedAccounts.size > 1) "s" else ""}"
+                r.newMessages == 0 -> "Up to date"
+                else -> "${r.newMessages} new message${if (r.newMessages > 1) "s" else ""}"
+            })
+        }
+    }
+
+    // ---------------- Microsoft app ID (entered in the app) ----------------
+
+    fun microsoftAppId() = c.auth.microsoftClientId().takeIf { c.auth.isMicrosoftConfigured }.orEmpty()
+    fun microsoftTenant() = c.auth.microsoftTenant()
+    fun saveMicrosoftApp(clientId: String, tenant: String): Boolean {
+        val ok = Regex("^[0-9a-fA-F-]{36}$").matches(clientId.trim())
+        if (!ok) { say("That doesn't look like an Application (client) ID — 36 characters like 1a2b3c4d-…"); return false }
+        c.auth.setMicrosoftApp(clientId, tenant)
+        return true
+    }
+    val googleReady get() = c.auth.isGoogleConfigured
+    val microsoftReady get() = c.auth.isMicrosoftConfigured
 
     // ---------------- email accounts (address + password) ----------------
 
@@ -341,4 +408,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun lookupServers(email: String) = com.oneinbox.app.sync.AutoConfig.lookup(email)
+
+    // ---------------- Jira + Confluence, Slack, Zoho CRM (keys created on each service's site) ----------------
+
+    var serviceBusy by mutableStateOf(false); private set
+    var serviceError by mutableStateOf<String?>(null)
+
+    private fun connectService(work: suspend () -> String) {
+        serviceBusy = true; serviceError = null
+        viewModelScope.launch {
+            runCatching { work() }
+                .onSuccess { msg ->
+                    serviceBusy = false
+                    stack = stack.filterNot { it is Screen.ConnectService || it is Screen.AddApp }.ifEmpty { listOf(Screen.Home) }
+                    say(msg); refresh()
+                }
+                .onFailure { serviceBusy = false; serviceError = it.message ?: "Couldn't connect" }
+        }
+    }
+
+    fun connectAtlassian(site: String, email: String, token: String, jira: Boolean, confluence: Boolean) {
+        if (site.isBlank() || !email.contains('@') || token.isBlank()) { serviceError = "Fill in the site, your Atlassian email and the API token"; return }
+        if (!jira && !confluence) { serviceError = "Choose Jira, Confluence or both"; return }
+        connectService {
+            val (j, cf) = c.atlassian.test(site, email, token)
+            val accs = c.atlassian.save(site, email, token, j.takeIf { jira }, cf.takeIf { confluence })
+            if (accs.isEmpty()) throw IllegalStateException("The token works, but this account has no access to ${if (jira) "Jira" else "Confluence"} on that site")
+            val missing = listOfNotNull(if (jira && j == null) "Jira" else null, if (confluence && cf == null) "Confluence" else null)
+            "Connected ${accs.joinToString(" and ") { if (it.source == "JIRA") "Jira" else "Confluence" }}" +
+                if (missing.isNotEmpty()) " — no access to ${missing.joinToString()} on that site" else " — getting your messages…"
+        }
+    }
+
+    fun connectSlack(token: String) {
+        if (token.isBlank()) { serviceError = "Paste the User OAuth Token"; return }
+        connectService { val info = c.slack.test(token); c.slack.save(token, info); "Slack connected (${info[0]}) — getting your messages…" }
+    }
+
+    fun connectZoho(region: String, clientId: String, secret: String, code: String) {
+        if (clientId.isBlank() || secret.isBlank() || code.isBlank()) { serviceError = "Fill in the client ID, client secret and code"; return }
+        connectService { val g = c.zoho.exchange(region, clientId, secret, code); c.zoho.save(region, clientId, secret, g); "Zoho CRM connected (${g.userName}) — getting your tasks and notes…" }
+    }
+
+    /** Saves the Microsoft app ID typed in the app and returns the sign-in page to open. */
+    fun microsoftSignIn(clientId: String, tenant: String): Intent? =
+        if (!saveMicrosoftApp(clientId, tenant)) null else c.auth.signInIntent(Provider.MICROSOFT)
 }

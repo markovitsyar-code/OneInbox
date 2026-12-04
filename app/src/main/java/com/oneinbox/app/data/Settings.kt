@@ -67,9 +67,17 @@ data class Settings(
     /** 0 = off. */
     val followUpDays: Int = 3,
     val appLock: Boolean = false,
+    /** App lock: how long One Inbox may be in the background before it locks again. */
+    val lockAfterSeconds: Int = 30,
+    /** Hide Android's Back / Home / Recents bar while One Inbox is open. */
+    val fullScreen: Boolean = true,
     val hidePreviews: Boolean = false,
-    /** Apps whose notifications should NOT be read. */
+    /** Apps whose notifications should NOT be read (paused, still in the connected list). */
     val mutedApps: Set<String> = emptySet(),
+    /** Apps the user connected to be read from their notifications (built-in app IDs; added apps are always connected). */
+    val connectedApps: Set<String> = emptySet(),
+    /** False until the connected list was first filled in (from the apps this phone has). */
+    val appsChosen: Boolean = false,
     /** Also mark as read in the original app (uses the notification's own "Mark as read" button when it has one). */
     val markReadInSourceApp: Boolean = true,
     /** Names to detect @mentions in notification text. */
@@ -85,13 +93,13 @@ data class FilterDto(
     val categories: Set<String> = emptySet(), val labels: Set<String> = emptySet(), val groups: Set<String> = emptySet(),
     val senders: Set<String> = emptySet(), val subject: String = "", val date: String? = null, val status: String? = null,
     val conv: String? = null, val attachment: Boolean = false, val mention: Boolean = false,
-    val autoRated: Boolean = false, val vip: Boolean = false,
+    val autoRated: Boolean = false, val vip: Boolean = false, val includeAuto: Boolean = true,
 ) {
     fun toDomain() = Filter(q, apps, ratings, categories, labels, groups, senders, subject, DateRange.of(date),
-        StatusFilter.of(status), ConvFilter.of(conv), attachment, mention, autoRated, vip)
+        StatusFilter.of(status), ConvFilter.of(conv), attachment, mention, autoRated, vip, includeAuto)
     companion object {
         fun from(f: Filter) = FilterDto(f.q, f.apps, f.ratings, f.categories, f.labels, f.groups, f.senders, f.subject,
-            f.date?.key, f.status?.key, f.conv?.key, f.attachment, f.mention, f.autoRated, f.vip)
+            f.date?.key, f.status?.key, f.conv?.key, f.attachment, f.mention, f.autoRated, f.vip, f.includeAuto)
     }
 }
 

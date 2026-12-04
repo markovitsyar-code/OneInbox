@@ -16,6 +16,9 @@ class SyncEngine(
     private val outlook: OutlookConnector,
     private val teams: TeamsConnector,
     private val imap: ImapConnector,
+    private val atlassian: AtlassianConnector,
+    private val slack: SlackConnector,
+    private val zoho: ZohoConnector,
     private val notifier: Notifier,
 ) {
     private val mutex = Mutex()
@@ -25,16 +28,24 @@ class SyncEngine(
     suspend fun syncAll(): Report = mutex.withLock {
         var fresh = 0
         val failed = mutableListOf<String>()
+        // At least two weeks back, or longer when the "Last N days" section is longer.
+        val days = maxOf(14, repo.store.current().recentDays)
         for (acc in repo.accounts()) {
             try {
                 val msgs = when (Source.valueOf(acc.source)) {
-                    Source.GMAIL -> gmail.fetch(acc)
-                    Source.OUTLOOK -> outlook.fetch(acc)
-                    Source.TEAMS -> teams.fetch(acc)
-                    Source.IMAP -> imap.fetch(acc)
+                    Source.GMAIL -> gmail.fetch(acc, days)
+                    Source.OUTLOOK -> outlook.fetch(acc, days)
+                    Source.TEAMS -> teams.fetch(acc, days)
+                    Source.IMAP -> imap.fetch(acc, days)
+                    Source.JIRA -> atlassian.fetchJira(acc, days)
+                    Source.CONFLUENCE -> atlassian.fetchConfluence(acc, days)
+                    Source.SLACK -> slack.fetch(acc, days)
+                    Source.ZOHO -> zoho.fetch(acc, days)
                     Source.NOTIFICATION -> emptyList()
                 }
                 val added = repo.ingest(msgs)
+                // Replace notification copies of these messages with the full ones (keeping what the user did to them).
+                repo.absorbNotificationCopies(added) { api, n -> sameMessage(api, n) }
                 fresh += added.size
                 repo.accountSynced(acc.id)
                 notifier.newMessages(added)
@@ -68,9 +79,8 @@ class SyncEngine(
      */
     suspend fun duplicatesApiMessage(n: Message): Boolean {
         val window = repo.inWindow(n.appId, n.ts - 45 * 60_000L, n.ts + 45 * 60_000L).filter { it.source != Source.NOTIFICATION }
-        return window.any { api ->
-            val sameSender = api.from.equals(n.from, true) || api.from.contains(n.from, true) || n.from.contains(api.from, true)
-            sameSender && (api.subject.equals(n.subject, true) || api.body.startsWith(n.body.take(40), true) || n.body.startsWith(api.subject, true))
-        }
+        return window.any { api -> sameMessage(api, n) }
     }
+
+    fun sameMessage(api: Message, n: Message) = com.oneinbox.app.domain.sameMessage(api, n)
 }

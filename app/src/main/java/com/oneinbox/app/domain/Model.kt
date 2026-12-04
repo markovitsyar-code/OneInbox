@@ -7,7 +7,7 @@ enum class Kind { EMAIL, TEAM, CHAT, ISSUE, WIKI, CRM }
  * How a message reached One Inbox. GMAIL/OUTLOOK/TEAMS = provider sign-in; IMAP = email address + password
  * (or app password) entered in One Inbox; NOTIFICATION = read from Android notifications.
  */
-enum class Source { NOTIFICATION, GMAIL, OUTLOOK, TEAMS, IMAP }
+enum class Source { NOTIFICATION, GMAIL, OUTLOOK, TEAMS, IMAP, JIRA, CONFLUENCE, SLACK, ZOHO }
 
 enum class Rating(val key: String, val label: String, val order: Int) {
     IMPORTANT("important", "Important", 0),

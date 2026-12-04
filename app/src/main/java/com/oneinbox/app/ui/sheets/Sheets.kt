@@ -256,6 +256,14 @@ fun FilterForm(st: InboxState, f: Filter, onChange: (Filter) -> Unit) {
 
     Label("Source app")
     ChipFlow { apps.forEach { a -> Pill(Apps.get(a).name, a in f.apps, { onChange(f.copy(apps = toggle(f.apps, a))) }) } }
+    Label("Ratings, categories and labels to match")
+    ChipFlow {
+        Pill("Mine and automatic", f.includeAuto, { onChange(f.copy(includeAuto = true)) })
+        Pill("Only the ones I set", !f.includeAuto, { onChange(f.copy(includeAuto = false)) })
+    }
+    Text(if (f.includeAuto) "Includes ratings from learning and rules, and categories and labels from rules."
+        else "Ignores automatic ratings, categories and labels — matches only what you set yourself.",
+        color = LocalPalette.current.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     Label("Rating")
     ChipFlow {
         Rating.entries.forEach { r -> Pill(r.label, r.key in f.ratings, { onChange(f.copy(ratings = toggle(f.ratings, r.key))) }) }

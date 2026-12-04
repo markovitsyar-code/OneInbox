@@ -184,7 +184,7 @@ class ImapConnector(
             withFolder(acc, false) { folder ->
                 val uf = folder as UIDFolder
                 val since = Date(System.currentTimeMillis() - days * 86_400_000L)
-                val found = folder.search(ReceivedDateTerm(ComparisonTerm.GE, since)).takeLast(60).toTypedArray()
+                val found = folder.search(ReceivedDateTerm(ComparisonTerm.GE, since)).takeLast(150).toTypedArray()
                 folder.fetch(found, FetchProfile().apply { add(FetchProfile.Item.ENVELOPE); add(FetchProfile.Item.FLAGS); add(UIDFolder.FetchProfileItem.UID) })
                 found.mapNotNull { m ->
                     runCatching {
@@ -267,9 +267,9 @@ class ImapConnector(
         val me = acc.address.lowercase()
         val replyTo = orig?.replyTo?.firstOrNull() ?: m.fromAddress
         val to = r.to.ifBlank { if (r.mode == ReplyMode.FORWARD) return@withContext SendResult.Failed("Add who to forward to", false) else replyTo }
-        val cc = r.cc.ifBlank {
-            if (r.mode == ReplyMode.REPLY_ALL && orig != null) (orig.to + orig.cc).filter { !it.lowercase().contains(me) && !replyTo.contains(it) }.joinToString(", ") else ""
-        }
+        // Reply all: everyone else on the thread, plus anyone the user added.
+        val threadCc = if (r.mode == ReplyMode.REPLY_ALL && orig != null) (orig.to + orig.cc).filter { !it.lowercase().contains(me) && !replyTo.contains(it) } else emptyList()
+        val cc = (threadCc + r.cc.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }).distinctBy { it.lowercase() }.joinToString(", ")
         val base = m.subject.replace(Regex("^((re|fwd?):\\s*)+", RegexOption.IGNORE_CASE), "")
         val msg = MimeMessage(session).apply {
             setFrom(InternetAddress(acc.address))

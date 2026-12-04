@@ -157,6 +157,32 @@ class Repository(
         return fresh
     }
 
+    /**
+     * For each message that came through a full connection, removes the notification copy of it,
+     * moving over the rating, labels, status and snooze the user gave the copy.
+     */
+    suspend fun absorbNotificationCopies(fresh: List<Message>, same: (Message, Message) -> Boolean) {
+        if (fresh.isEmpty()) return
+        val drop = mutableListOf<String>()
+        val keep = mutableListOf<MessageEntity>()
+        for (api in fresh) {
+            val copies = db.messages().inWindow(api.appId, api.ts - 45 * 60_000L, api.ts + 45 * 60_000L)
+                .map { it.toDomain() }.filter { it.source == Source.NOTIFICATION && it.id !in drop && same(api, it) }
+            if (copies.isEmpty()) continue
+            val c = copies.first()
+            keep += MessageEntity.from(api.copy(
+                rating = api.rating ?: c.rating, category = api.category.ifBlank { c.category },
+                labels = (api.labels + c.labels).distinct(), status = if (c.status != Status.WAITING) c.status else api.status,
+                snoozeUntil = api.snoozeUntil ?: c.snoozeUntil, draft = api.draft.ifBlank { c.draft },
+            ))
+            drop += copies.map { it.id }
+        }
+        if (drop.isEmpty()) return
+        db.messages().upsert(keep)
+        db.messages().delete(drop)
+        onChanged()
+    }
+
     suspend fun markDone(ids: List<String>) = setStatus(ids, Status.READ)
     suspend fun markUnread(ids: List<String>) = setStatus(ids, Status.WAITING)
 
@@ -222,22 +248,33 @@ class Repository(
 
     /** Sends now, or queues it in the outbox when [sendAt] is in the future or the network fails. */
     suspend fun reply(messageId: String, r: ReplyRequest, sendAt: Long? = null): SendResult {
-        val m = message(messageId) ?: return SendResult.Failed("Message not found", false)
+        val original = message(messageId) ?: return SendResult.Failed("Message not found", false)
+        // A message seen only as a notification, from an app that is also connected fully: answer through the connection.
+        val m = if (original.source == Source.NOTIFICATION) fullCopy(original) ?: original else original
         if (sendAt != null && sendAt > System.currentTimeMillis()) {
-            db.outbox().upsert(OutboxEntity(newId(), messageId, json.encodeToString(r), sendAt, 0, ""))
+            db.outbox().upsert(OutboxEntity(newId(), m.id, json.encodeToString(r), sendAt, 0, ""))
             afterReply(m, r)
+            if (original.id != m.id) db.messages().setStatus(listOf(original.id), Status.REPLIED.key)
             return SendResult.Sent
         }
         val c = connectors[m.source] ?: return SendResult.Failed("This app isn't connected", false)
         val res = runCatching { c.reply(m, r) }.getOrElse { SendResult.Failed(it.message ?: "Couldn't send", true) }
         when (res) {
-            SendResult.Sent -> afterReply(m, r)
+            SendResult.Sent -> { afterReply(m, r); if (original.id != m.id) db.messages().setStatus(listOf(original.id), Status.REPLIED.key) }
             is SendResult.Failed -> if (res.retryable) {
-                db.outbox().upsert(OutboxEntity(newId(), messageId, json.encodeToString(r), System.currentTimeMillis() + 60_000, 1, res.reason))
+                db.outbox().upsert(OutboxEntity(newId(), m.id, json.encodeToString(r), System.currentTimeMillis() + 60_000, 1, res.reason))
             }
         }
         return res
     }
+
+    /** The same message as it came through a full connection (Gmail, Outlook, IMAP, Slack…), if it has arrived. */
+    suspend fun fullCopy(n: Message): Message? =
+        db.messages().inWindow(n.appId, n.ts - 45 * 60_000L, n.ts + 45 * 60_000L).map { it.toDomain() }
+            .firstOrNull { it.source != Source.NOTIFICATION && com.oneinbox.app.domain.sameMessage(it, n) }
+
+    /** True when the app this message came from also has a full connection (so replies can go through it). */
+    suspend fun hasFullConnection(appId: String) = accounts().any { it.appId == appId }
 
     private suspend fun afterReply(m: Message, r: ReplyRequest) {
         val st = loaded()

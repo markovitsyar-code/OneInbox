@@ -86,6 +86,7 @@ fun AddAppScreen(vm: MainViewModel) {
     var q by remember { mutableStateOf("") }
     var choose by remember { mutableStateOf<InstalledApp?>(null) }
     var options by remember { mutableStateOf<AppInfo?>(null) }
+    var manage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { vm.loadInstalled() }
     val installed = vm.installed
     val installedPkgs = installed?.map { it.packageName }?.toSet().orEmpty()
@@ -125,18 +126,16 @@ fun AddAppScreen(vm: MainViewModel) {
             phoneHits.isEmpty() -> Text(if (q.isBlank()) "None of the known apps are installed. Type a name to search all your apps." else "No installed app matches “$q”.", color = p.muted, fontSize = 13.sp)
             else -> phoneHits.forEach { a ->
                 val known = Apps.forPackage(a.packageName)
-                val muted = known != null && known.id in st.settings.mutedApps
                 val status = when {
                     known == null -> "Not added yet — tap to add"
-                    known.api != null && st.accounts.any { it.appId == known.id } -> "Connected"
-                    muted -> "Muted — tap to read it again"
-                    else -> "Read from its notifications"
+                    else -> connectionStatus(known.id, st.settings, st.accounts.any { it.appId == known.id }) ?: "Tap to connect"
                 }
                 InstalledRow(a, status) {
                     when {
                         known == null -> choose = a
-                        known.api != null -> options = known
-                        else -> vm.useNotifications(known.id)
+                        Apps.fullConnection(known.id) != null -> options = known
+                        known.id in st.settings.connectedApps -> manage = known.id
+                        else -> vm.connectApp(known.id)
                     }
                 }
             }
@@ -146,8 +145,11 @@ fun AddAppScreen(vm: MainViewModel) {
         if (catalogHits.isNotEmpty()) {
             SectionTitle(if (q.isBlank()) "Other apps One Inbox knows" else "Known apps not on this phone")
             catalogHits.forEach { a ->
-                AppRow(a.id, a.name, "Not installed — install it, then One Inbox reads its notifications") {
-                    a.packages.firstOrNull()?.let { pkg ->
+                val full = Apps.fullConnection(a.id)
+                val status = connectionStatus(a.id, st.settings, st.accounts.any { it.appId == a.id })
+                AppRow(a.id, a.name, status ?: if (full != null) "Not on this phone — can still connect fully" else "Not installed — install it, then One Inbox reads its notifications") {
+                    if (full != null) options = a
+                    else a.packages.firstOrNull()?.let { pkg ->
                         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
                 }
@@ -167,6 +169,7 @@ fun AddAppScreen(vm: MainViewModel) {
 
     choose?.let { app -> KindSheet(app, { choose = null }) { kind -> vm.addCustomApp(app, kind); choose = null } }
     options?.let { app -> ConnectOptionsSheet(vm, app) { options = null } }
+    manage?.let { id -> ManageAppSheet(vm, id) { manage = null } }
 }
 
 @Composable
@@ -206,11 +209,20 @@ private fun KindSheet(app: InstalledApp, onDismiss: () -> Unit, onPick: (Kind) -
     }
 }
 
-/** Gmail, Outlook, Teams and email providers have more than one way to connect. */
+/** "Connected · …" line for an app, or null when it isn't connected. */
+fun connectionStatus(appId: String, s: com.oneinbox.app.data.Settings, hasAccount: Boolean): String? = when {
+    hasAccount -> "Connected · full connection"
+    appId in s.connectedApps && appId in s.mutedApps -> "Connected · paused"
+    appId in s.connectedApps -> "Connected · read from notifications"
+    else -> null
+}
+
+/** The ways to connect an app: its full connection (if it has one) or its notifications. */
 @Composable
-private fun ConnectOptionsSheet(vm: MainViewModel, app: AppInfo, onDismiss: () -> Unit) {
+fun ConnectOptionsSheet(vm: MainViewModel, app: AppInfo, onDismiss: () -> Unit) {
     val p = LocalPalette.current
     var pending by remember { mutableStateOf<Provider?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
     val signIn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         pending?.let { vm.completeSignIn(it, res.data) }; pending = null; onDismiss()
     }
@@ -221,20 +233,61 @@ private fun ConnectOptionsSheet(vm: MainViewModel, app: AppInfo, onDismiss: () -
         }
     }
     SheetFrame("Connect ${app.name}", "Choose how", onDismiss) {
-        when (app.api) {
-            Source.GMAIL -> {
-                option("Sign in with Google", "Full connection. Needs the app registered with Google once (docs/SETUP.md)") {
-                    vm.signInIntent(Provider.GOOGLE)?.let { pending = Provider.GOOGLE; signIn.launch(it) }
+        when (Apps.fullConnection(app.id)) {
+            "google" -> {
+                option("Email address + app password", "Recommended · full connection, no registration. Read, reply, reply all and forward from One Inbox") {
+                    onDismiss(); vm.go(Screen.EmailAccount("gmail"))
                 }
-                option("Email address + app password", "No registration. Enter your Gmail address and a Google app password") { onDismiss(); vm.go(Screen.EmailAccount("gmail")) }
+                option("Sign in with Google", if (vm.googleReady) "Google's own sign-in page" else "Not available in this build yet (needs a Google registration)") {
+                    if (vm.googleReady) vm.signInIntent(Provider.GOOGLE)?.let { pending = Provider.GOOGLE; signIn.launch(it) }
+                    else note = "Sign in with Google needs the app registered with Google first (docs/SETUP.md, part 4). Use “Email address + app password” above instead — it works now and gives the same full connection."
+                }
             }
-            Source.OUTLOOK, Source.TEAMS -> option("Sign in with Microsoft", "Outlook and Teams together. Needs the app registered with Microsoft once (docs/SETUP.md)") {
-                vm.signInIntent(Provider.MICROSOFT)?.let { pending = Provider.MICROSOFT; signIn.launch(it) }
+            "microsoft" -> option("Sign in with Microsoft",
+                if (vm.microsoftReady) "Outlook mail and Teams chats together, including the last days' history"
+                else "Needs a free one-time Microsoft registration — tap for the steps") {
+                if (vm.microsoftReady) vm.signInIntent(Provider.MICROSOFT)?.let { pending = Provider.MICROSOFT; signIn.launch(it) }
+                else { onDismiss(); vm.go(Screen.ConnectService("microsoft")) }
             }
-            Source.IMAP -> option("Email address + password", "Saved encrypted on this phone") { onDismiss(); vm.go(Screen.EmailAccount(app.id)) }
+            "imap" -> option("Email address + password", "Full connection · saved encrypted on this phone") { onDismiss(); vm.go(Screen.EmailAccount(app.id)) }
+            "atlassian" -> option("Atlassian API token", "Full connection for Jira and Confluence: recent issues, comments and mentions; reply with a comment") {
+                onDismiss(); vm.go(Screen.ConnectService("atlassian"))
+            }
+            "slack" -> option("Slack token", "Full connection: direct messages, group messages and channels you're in, with history; reply as you") {
+                onDismiss(); vm.go(Screen.ConnectService("slack"))
+            }
+            "zoho" -> option("Zoho CRM self client", "Full connection: your open tasks and new notes on your records; reply with a note") {
+                onDismiss(); vm.go(Screen.ConnectService("zoho"))
+            }
             else -> {}
         }
-        option("Notifications only", "Nothing to enter. New messages only, and replies while the notification is showing") { vm.useNotifications(app.id); onDismiss() }
+        if (app.packages.isNotEmpty()) option("Notifications only", "Nothing to enter. New messages as they arrive, replies while the notification is showing") { vm.connectApp(app.id); onDismiss() }
+        note?.let { Text(it, color = p.important, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp)) }
+    }
+}
+
+/** Manage one connected app: pause, connect fully, remove. */
+@Composable
+fun ManageAppSheet(vm: MainViewModel, appId: String, onDismiss: () -> Unit) {
+    val st by vm.state.collectAsStateWithLifecycle()
+    val p = LocalPalette.current
+    val app = Apps.get(appId)
+    val paused = appId in st.settings.mutedApps
+    var connect by remember { mutableStateOf(false) }
+    if (connect) { ConnectOptionsSheet(vm, app) { connect = false; onDismiss() }; return }
+    @Composable fun option(title: String, sub: String, color: androidx.compose.ui.graphics.Color = p.text, onClick: () -> Unit) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).padding(vertical = 8.dp)) {
+            Text(title, color = color, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(sub, color = p.muted, fontSize = 12.sp)
+        }
+    }
+    SheetFrame(app.name, connectionStatus(appId, st.settings, st.accounts.any { it.appId == appId }) ?: "Not connected", onDismiss) {
+        if (Apps.fullConnection(appId) != null && st.accounts.none { it.appId == appId })
+            option("Connect fully", "Get its history and reply from One Inbox at any time") { connect = true }
+        option(if (paused) "Resume" else "Pause", if (paused) "Read its new notifications again" else "Stop reading its notifications for now; it stays in your list") {
+            vm.setPaused(appId, !paused); onDismiss()
+        }
+        option("Remove", "Stop reading it and take it off your list", p.important) { vm.disconnectApp(appId); onDismiss() }
     }
 }
 
@@ -292,9 +345,21 @@ fun EmailAccountScreen(vm: MainViewModel, appId: String?, fixAccount: String?) {
         preset?.let { pr ->
             Text(pr.passwordHelp, color = p.text, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
             pr.passwordLink?.let { link ->
-                TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
-                    Text("Create an app password")
+                val google = link.contains("google.com")
+                val address = email.trim()
+                // Google pages accept the account to open as "authuser", so the app password is made for this address.
+                val url = if (google && address.contains('@')) "$link?authuser=${Uri.encode(address)}" else link
+                TextButton(onClick = {
+                    if (google && !address.contains('@')) vm.say("Type the email address first, so the right Google account opens")
+                    else runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }) {
+                    Text(if (google && address.contains('@')) "Create an app password for $address" else "Create an app password")
                 }
+                if (google) Text(
+                    "Check the account shown at the top right of Google's page. If it isn't $address, tap the picture and switch to it " +
+                        "(or add it). App passwords need 2-Step Verification turned on for that account; some work and school accounts don't allow them.",
+                    color = p.muted, fontSize = 12.sp, lineHeight = 17.sp,
+                )
             }
         }
         vm.emailError?.let { Text(it, color = p.important, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }

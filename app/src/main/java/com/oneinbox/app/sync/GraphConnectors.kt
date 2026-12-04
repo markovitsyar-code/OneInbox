@@ -120,7 +120,12 @@ class OutlookConnector(
             put("importance", r.importance.takeIf { it in setOf("low", "normal", "high") } ?: "normal")
             put("isReadReceiptRequested", r.readReceipt)
             if (r.to.isNotBlank()) put("toRecipients", recipients(r.to))
-            if (r.cc.isNotBlank()) put("ccRecipients", recipients(r.cc))
+            if (r.cc.isNotBlank()) {
+                // Reply all keeps the thread's Cc and adds the user's.
+                val keep = if (r.mode == ReplyMode.REPLY_ALL) (draft["ccRecipients"] as? JsonArray).orEmpty()
+                    .mapNotNull { (it as? JsonObject)?.str("emailAddress", "address") }.joinToString(",") else ""
+                put("ccRecipients", recipients(listOf(keep, r.cc).filter { it.isNotBlank() }.joinToString(",")))
+            }
             if (r.bcc.isNotBlank()) put("bccRecipients", recipients(r.bcc))
         })
         for (a in r.attachments) {

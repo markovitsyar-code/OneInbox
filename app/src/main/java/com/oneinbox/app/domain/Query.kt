@@ -35,6 +35,8 @@ data class Filter(
     val mention: Boolean = false,
     val autoRated: Boolean = false,
     val vip: Boolean = false,
+    /** False: rating, category and label filters look only at what the user set, not at automatic ones (rules, learning). */
+    val includeAuto: Boolean = true,
 ) {
     val isEmpty get() = chips().isEmpty()
 
@@ -55,6 +57,7 @@ data class Filter(
         if (mention) add(Triple("mention", "", "Mentions me"))
         if (autoRated) add(Triple("autoRated", "", "Auto-rated"))
         if (vip) add(Triple("vip", "", "VIP senders"))
+        if (!includeAuto) add(Triple("includeAuto", "", "Only my own ratings & labels"))
     }
 
     fun without(field: String, value: String): Filter = when (field) {
@@ -73,15 +76,18 @@ data class Filter(
         "mention" -> copy(mention = false)
         "autoRated" -> copy(autoRated = false)
         "vip" -> copy(vip = false)
+        "includeAuto" -> copy(includeAuto = true)
         else -> this
     }
 
     fun matches(m: Message, brain: Brain, now: Long): Boolean {
-        val r = brain.rating(m)
+        val r = if (includeAuto) brain.rating(m) else m.rating
+        val cat = if (includeAuto) brain.category(m) else m.category
+        val labs = if (includeAuto) brain.labels(m) else m.labels
         if (apps.isNotEmpty() && m.appId !in apps) return false
         if (ratings.isNotEmpty() && (r?.key ?: "none") !in ratings) return false
-        if (categories.isNotEmpty() && brain.category(m) !in categories) return false
-        if (labels.isNotEmpty() && brain.labels(m).none { it in labels }) return false
+        if (categories.isNotEmpty() && cat !in categories) return false
+        if (labels.isNotEmpty() && labs.none { it in labels }) return false
         if (groups.isNotEmpty() && m.group !in groups) return false
         if (senders.isNotEmpty() && brain.canon(m.from) !in senders) return false
         if (subject.isNotBlank() && !m.subject.contains(subject, ignoreCase = true)) return false

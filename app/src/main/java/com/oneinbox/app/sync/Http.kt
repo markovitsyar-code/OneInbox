@@ -41,6 +41,32 @@ class Http {
             }
         }
 
+    /**
+     * Any request with a ready-made Authorization value ("Bearer …", "Basic …", "Zoho-oauthtoken …" or none),
+     * a JSON body or a form body. Returns the parsed JSON, or null for an empty response.
+     */
+    suspend fun request(
+        method: String, url: String, authorization: String?, body: JsonElement? = null,
+        form: Map<String, String>? = null, headers: Map<String, String> = emptyMap(),
+    ): JsonObject? = withContext(Dispatchers.IO) {
+        val b = Request.Builder().url(url)
+        authorization?.let { b.header("Authorization", it) }
+        b.header("Accept", "application/json")
+        headers.forEach { (k, v) -> b.header(k, v) }
+        val rb = when {
+            form != null -> okhttp3.FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
+            body != null -> json.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)
+            method == "GET" || method == "DELETE" -> null
+            else -> "".toRequestBody(jsonType)
+        }
+        b.method(method, rb)
+        client.newCall(b.build()).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw HttpException(resp.code, text)
+            if (text.isBlank()) null else json.parseToJsonElement(text) as? JsonObject
+        }
+    }
+
     companion object {
         val json = Json { ignoreUnknownKeys = true; isLenient = true }
     }

@@ -82,6 +82,11 @@ class ScreenshotTour {
             on { it.vm.back(); it.vm.go(Screen.Rules) }; shot("11-rules")
             on { it.vm.back(); it.vm.back(); it.vm.go(Screen.Contact("Dana Levi")) }; shot("12-contact")
             on { it.vm.back(); it.vm.sheet = Sheet.Digest }; shot("13-digest")
+            on { it.vm.sheet = null; it.vm.go(Screen.ConnectService("microsoft")) }; shot("18-connect-microsoft")
+            on { it.vm.back(); it.vm.go(Screen.ConnectService("atlassian")) }; shot("19-connect-atlassian")
+            on { it.vm.back(); it.vm.go(Screen.ConnectService("slack")) }; shot("20-connect-slack")
+            on { it.vm.back(); it.vm.go(Screen.ConnectService("zoho")) }; shot("21-connect-zoho")
+            on { it.vm.back() }
             on { it.vm.sheet = null }
             theme(ThemeId.CLARITY, Mode.LIGHT); shot("14-home-clarity")
             theme(ThemeId.LANES, Mode.LIGHT); shot("15-home-lanes")

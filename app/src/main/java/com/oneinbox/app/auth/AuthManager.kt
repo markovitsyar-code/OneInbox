@@ -54,17 +54,26 @@ class AuthManager(private val context: Context, private val repo: Repository, pr
     }
 
     val isGoogleConfigured get() = !BuildConfig.GOOGLE_CLIENT_ID.startsWith("REPLACE_ME")
-    val isMicrosoftConfigured get() = BuildConfig.MICROSOFT_CLIENT_ID != "00000000-0000-0000-0000-000000000000"
+    val isMicrosoftConfigured get() = microsoftClientId() != "00000000-0000-0000-0000-000000000000"
+
+    /** The Microsoft app (client) ID: entered in Settings, or built in from the GitHub secret. */
+    fun microsoftClientId(): String = prefs.getString("cfg:msClientId", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.MICROSOFT_CLIENT_ID
+    /** Directory (tenant) ID for an app registered for one organization only; blank = any account. */
+    fun microsoftTenant(): String = prefs.getString("cfg:msTenant", null).orEmpty()
+    fun setMicrosoftApp(clientId: String, tenant: String) =
+        prefs.edit().putString("cfg:msClientId", clientId.trim()).putString("cfg:msTenant", tenant.trim()).apply()
 
     private fun config(p: Provider) = when (p) {
         Provider.GOOGLE -> AuthorizationServiceConfiguration(
             Uri.parse("https://accounts.google.com/o/oauth2/v2/auth"),
             Uri.parse("https://oauth2.googleapis.com/token"),
         )
-        Provider.MICROSOFT -> AuthorizationServiceConfiguration(
-            Uri.parse("https://login.microsoftonline.com/common/oauth2/v2.0/authorize"),
-            Uri.parse("https://login.microsoftonline.com/common/oauth2/v2.0/token"),
-        )
+        Provider.MICROSOFT -> microsoftTenant().ifBlank { "common" }.let { t ->
+            AuthorizationServiceConfiguration(
+                Uri.parse("https://login.microsoftonline.com/$t/oauth2/v2.0/authorize"),
+                Uri.parse("https://login.microsoftonline.com/$t/oauth2/v2.0/token"),
+            )
+        }
     }
 
     private fun scopes(p: Provider) = when (p) {
@@ -80,7 +89,7 @@ class AuthManager(private val context: Context, private val repo: Repository, pr
     fun signInIntent(p: Provider): Intent {
         val (clientId, redirect) = when (p) {
             Provider.GOOGLE -> BuildConfig.GOOGLE_CLIENT_ID to BuildConfig.GOOGLE_REDIRECT_URI
-            Provider.MICROSOFT -> BuildConfig.MICROSOFT_CLIENT_ID to BuildConfig.MICROSOFT_REDIRECT_URI
+            Provider.MICROSOFT -> microsoftClientId() to BuildConfig.MICROSOFT_REDIRECT_URI
         }
         val request = AuthorizationRequest.Builder(config(p), clientId, ResponseTypeValues.CODE, Uri.parse(redirect))
             .setScopes(scopes(p))
@@ -159,9 +168,13 @@ class AuthManager(private val context: Context, private val repo: Repository, pr
     private fun removeSecret(key: String) = prefs.edit().remove("secret:$key").apply()
 
     suspend fun signOut(account: AccountEntity) {
-        meta(account)["secretKey"]?.jsonPrimitive?.content?.let { removeSecret(it) }
+        val secretKey = meta(account)["secretKey"]?.jsonPrimitive?.content
         val key = meta(account)["tokenKey"]?.jsonPrimitive?.content
         repo.removeAccount(account)
+        // Jira and Confluence share one Atlassian token: keep it while either remains.
+        if (secretKey != null && repo.accounts().none { meta(it)["secretKey"]?.jsonPrimitive?.content == secretKey }) {
+            removeSecret(secretKey); removeSecret("$secretKey:refresh"); removeSecret("$secretKey:secret")
+        }
         // Microsoft tokens are shared by Outlook and Teams: keep them while either remains.
         if (key != null && repo.accounts().none { meta(it)["tokenKey"]?.jsonPrimitive?.content == key }) {
             prefs.edit().remove(key).apply()

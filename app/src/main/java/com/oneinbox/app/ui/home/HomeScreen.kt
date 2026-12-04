@@ -38,11 +38,13 @@ import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -134,6 +136,11 @@ private fun Header(vm: MainViewModel, st: InboxState, n: Int, imp: Int, people: 
     val search = @Composable { iconBtn(Icons.Outlined.Search, "Search", false) { vm.go(Screen.Search) } }
     val filter = @Composable { iconBtn(Icons.Outlined.FilterList, "Filter all sections", filterOn) { vm.sheet = Sheet.FilterFor(null) } }
     val settings = @Composable { iconBtn(if (theme == ThemeId.LANES) Icons.Outlined.Menu else Icons.Outlined.Settings, "Settings", false) { vm.go(Screen.Settings) } }
+    // Check every connected account now; spins while checking.
+    val refresh = @Composable {
+        if (vm.syncing) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = p.accent) }
+        else iconBtn(Icons.Outlined.Refresh, "Check for new messages", false) { vm.refresh() }
+    }
     val fakeSearch = @Composable { text: String, mod: Modifier ->
         Row(mod.height(48.dp).clip(RoundedCornerShape(24.dp)).background(p.surface).clickable { vm.go(Screen.Search) }.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -146,7 +153,7 @@ private fun Header(vm: MainViewModel, st: InboxState, n: Int, imp: Int, people: 
             Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Inbox", color = p.text, style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
                 Text(" · $n", color = p.accent, style = androidx.compose.material3.MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                search(); filter(); settings()
+                search(); filter(); refresh(); settings()
             }
             Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp).clip(RoundedCornerShape(11.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(11.dp)).padding(3.dp)) {
                 SortBy.entries.forEach { s ->
@@ -163,7 +170,7 @@ private fun Header(vm: MainViewModel, st: InboxState, n: Int, imp: Int, people: 
                     Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMM")), color = p.muted, fontSize = 13.sp)
                     Row { Text("Waiting for you ", color = p.text, style = androidx.compose.material3.MaterialTheme.typography.headlineSmall); Text("$n", color = p.accent, style = androidx.compose.material3.MaterialTheme.typography.headlineSmall) }
                 }
-                settings()
+                refresh(); settings()
             }
             Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fakeSearch("Search sender, label, text…", Modifier.weight(1f)); filter()
@@ -178,7 +185,7 @@ private fun Header(vm: MainViewModel, st: InboxState, n: Int, imp: Int, people: 
                     Text("Needs reply", color = p.text, style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
                     Text("$n unread · $imp important", color = p.muted, fontSize = 12.sp)
                 }
-                search(); settings()
+                search(); refresh(); settings()
             }
             Row(Modifier.padding(start = 14.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Sort: ${cur.label}", true, { sortTarget?.let { vm.cycleSort(it.id) } }, Icons.AutoMirrored.Filled.Sort)
@@ -188,7 +195,7 @@ private fun Header(vm: MainViewModel, st: InboxState, n: Int, imp: Int, people: 
         ThemeId.MONO -> {
             Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("ONE INBOX", color = p.text, fontWeight = FontWeight.Black, fontSize = 15.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
-                search(); settings()
+                search(); refresh(); settings()
             }
             Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("$n", color = p.text, fontWeight = FontWeight.Black, fontSize = 80.sp, letterSpacing = (-4).sp, lineHeight = 80.sp)
@@ -217,7 +224,7 @@ private fun Header(vm: MainViewModel, st: InboxState, n: Int, imp: Int, people: 
                     Text(if (h < 12) "Good morning" else if (h < 18) "Good afternoon" else "Good evening", color = p.muted, fontSize = 13.sp)
                     Text(if (people == 1) "1 person is waiting" else "$people people are waiting", color = p.text, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
                 }
-                settings()
+                refresh(); settings()
             }
             Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fakeSearch("Search people, groups, labels…", Modifier.weight(1f)); filter()

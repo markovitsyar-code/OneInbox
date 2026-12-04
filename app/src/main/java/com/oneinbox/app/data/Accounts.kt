@@ -17,5 +17,9 @@ val AccountEntity.appId: String
         "GMAIL" -> "gmail"
         "OUTLOOK" -> "outlook"
         "TEAMS" -> "teams"
+        "JIRA" -> "jira"
+        "CONFLUENCE" -> "confluence"
+        "SLACK" -> "slack"
+        "ZOHO" -> "zoho"
         else -> metaValue("appId") ?: "imap"
     }

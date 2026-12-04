@@ -56,6 +56,9 @@ interface MessageDao {
     @Query("DELETE FROM messages WHERE ts < :before AND status != 'waiting' AND snoozeUntil IS NULL")
     suspend fun prune(before: Long): Int
 
+    @Query("DELETE FROM messages WHERE id IN (:ids)")
+    suspend fun delete(ids: List<String>)
+
     @Query("DELETE FROM messages WHERE account = :account AND source = :source")
     suspend fun deleteAccount(account: String, source: String)
 }

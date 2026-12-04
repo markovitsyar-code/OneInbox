@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -62,6 +66,7 @@ import kotlinx.coroutines.delay
 class MainActivity : FragmentActivity() {
     internal val vm: MainViewModel by viewModels()
     private var startedOnce = false
+    private var leftAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -72,6 +77,9 @@ class MainActivity : FragmentActivity() {
         setContent {
             val st by vm.state.collectAsStateWithLifecycle()
             val s = st.settings
+            val saveable = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            val savedKeys = androidx.compose.runtime.remember { mutableSetOf<String>() }
+            LaunchedEffect(s.fullScreen) { applyFullScreen(s.fullScreen) }
             LaunchedEffect(s.appLock, st.loaded) { if (st.loaded && s.appLock && !startedOnce) { vm.locked = true }; if (st.loaded) startedOnce = true }
             OneInboxTheme(s.theme, s.mode, s.textScale) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (s.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -84,7 +92,11 @@ class MainActivity : FragmentActivity() {
                                 else -> vm.back()
                             }
                         }
-                        when (val sc = vm.screen) {
+                        val sc = vm.screen
+                        // Each screen keeps its own scroll position while it is in the back stack.
+                        val stackKeys = vm.stack.map { it.toString() }
+                        LaunchedEffect(stackKeys) { savedKeys.filter { it !in stackKeys }.forEach { saveable.removeState(it) }; savedKeys.clear(); savedKeys.addAll(stackKeys) }
+                        saveable.SaveableStateProvider(sc.toString()) { when (sc) {
                             Screen.Home -> HomeScreen(vm)
                             is Screen.Reply -> ReplyScreen(vm, sc.id)
                             Screen.Search -> SearchScreen(vm)
@@ -94,7 +106,8 @@ class MainActivity : FragmentActivity() {
                             Screen.Learned -> LearnedScreen(vm)
                             Screen.AddApp -> com.oneinbox.app.ui.connect.AddAppScreen(vm)
                             is Screen.EmailAccount -> com.oneinbox.app.ui.connect.EmailAccountScreen(vm, sc.appId, sc.fixAccount)
-                        }
+                            is Screen.ConnectService -> com.oneinbox.app.ui.connect.ConnectServiceScreen(vm, sc.service, sc.fixAccount)
+                        } }
                         SheetHost(vm, st)
                         ToastHost(vm, Modifier.align(Alignment.BottomCenter))
                         if (vm.locked) LockScreen { unlock() }
@@ -114,10 +127,31 @@ class MainActivity : FragmentActivity() {
         vm.c.jobs.syncNow()
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Lock only after the app has been away for the chosen time (default 30 seconds).
+        val settings = vm.state.value.settings
+        if (leftAt > 0 && settings.appLock && SystemClock.elapsedRealtime() - leftAt >= settings.lockAfterSeconds * 1000L) vm.locked = true
+        leftAt = 0
+    }
+
     override fun onStop() {
         super.onStop()
-        // Lock again when the app goes to the background.
-        if (vm.state.value.settings.appLock && !isChangingConfigurations) vm.locked = true
+        if (!isChangingConfigurations) leftAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyFullScreen(vm.state.value.settings.fullScreen)
+    }
+
+    /** Hides Android's Back / Home / Recents bar; a swipe from the edge shows it for a moment. */
+    private fun applyFullScreen(on: Boolean) {
+        val c = WindowCompat.getInsetsController(window, window.decorView)
+        if (on) {
+            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(WindowInsetsCompat.Type.navigationBars())
+        } else c.show(WindowInsetsCompat.Type.navigationBars())
     }
 
     private fun handleIntent(i: Intent?) {

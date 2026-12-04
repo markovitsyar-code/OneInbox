@@ -110,4 +110,23 @@ class DomainTest {
         assertTrue(opts.size >= 4)
         assertTrue(opts.all { it.at > now })
     }
+
+    @Test fun notificationMatchesTheFullMessage() {
+        val n = msg("n", app = "gmail", from = "Dana Levi", subject = "Contract renewal")
+        val api = n.copy(id = "api", source = Source.IMAP, fromAddress = "dana@partner.example", body = "Hi, the contract…", ts = n.ts + 60_000)
+        assertTrue(sameMessage(api, n))
+        assertFalse(sameMessage(api.copy(from = "Someone Else", fromAddress = "x@y.z"), n))
+        assertFalse(sameMessage(api.copy(ts = n.ts + 3 * hour), n))
+    }
+
+    @Test fun filterCanIgnoreAutomaticRatingsAndLabels() {
+        val rule = Rule("r", RuleField.FROM, "dana", rating = Rating.IMPORTANT, label = "Contracts")
+        val b = Brain(rules = listOf(rule))
+        val m = msg("a")
+        assertTrue(Filter(ratings = setOf("important")).matches(m, b, now))
+        assertFalse(Filter(ratings = setOf("important"), includeAuto = false).matches(m, b, now))
+        assertTrue(Filter(ratings = setOf("none"), includeAuto = false).matches(m, b, now))
+        assertFalse(Filter(labels = setOf("Contracts"), includeAuto = false).matches(m, b, now))
+        assertTrue(Filter(labels = setOf("Contracts"), includeAuto = false).matches(m.copy(labels = listOf("Contracts")), b, now))
+    }
 }

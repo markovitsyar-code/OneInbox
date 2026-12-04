@@ -83,6 +83,9 @@ fun OneInboxTheme(theme: ThemeId, mode: Mode, textScale: Float, content: @Compos
         LocalPalette provides p,
         LocalDensity provides Density(density.density, density.fontScale * textScale),
     ) {
-        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+        MaterialTheme(colorScheme = scheme, typography = typography) {
+            // Icons and text without an explicit colour follow the design (otherwise they default to black in dark mode).
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.text, content = content)
+        }
     }
 }

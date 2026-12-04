@@ -9,7 +9,10 @@ import com.oneinbox.app.data.db.AppDatabase
 import com.oneinbox.app.domain.Source
 import com.oneinbox.app.ingest.NotificationConnector
 import com.oneinbox.app.notify.Notifier
+import com.oneinbox.app.sync.AtlassianConnector
 import com.oneinbox.app.sync.GmailConnector
+import com.oneinbox.app.sync.SlackConnector
+import com.oneinbox.app.sync.ZohoConnector
 import com.oneinbox.app.sync.Http
 import com.oneinbox.app.sync.ImapConnector
 import com.oneinbox.app.sync.Jobs
@@ -51,7 +54,10 @@ class Container(context: Context) {
     val outlook = OutlookConnector(app, http, auth, repo)
     val teams = TeamsConnector(http, auth, repo)
     val imap = ImapConnector(app, auth, repo)
-    val sync = SyncEngine(repo, gmail, outlook, teams, imap, notifier)
+    val atlassian = AtlassianConnector(http, auth, repo)
+    val slack = SlackConnector(http, auth, repo)
+    val zoho = ZohoConnector(http, auth, repo)
+    val sync = SyncEngine(repo, gmail, outlook, teams, imap, atlassian, slack, zoho, notifier)
     val jobs = Jobs(app)
 
     private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -64,6 +70,10 @@ class Container(context: Context) {
             Source.OUTLOOK to outlook,
             Source.TEAMS to teams,
             Source.IMAP to imap,
+            Source.JIRA to atlassian,
+            Source.CONFLUENCE to atlassian,
+            Source.SLACK to slack,
+            Source.ZOHO to zoho,
         )
         repo.onChanged = { changes.tryEmit(Unit) }
         notifier.ensureChannels()
