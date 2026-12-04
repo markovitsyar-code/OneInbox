@@ -2,7 +2,7 @@
 
 All your messages that are waiting for a reply — email, chat and work apps — in one list, ranked by what matters to you.
 
-**Version 0.1.0** · Kotlin · Jetpack Compose · Android 10+
+**Version 0.2** · Kotlin · Jetpack Compose · Android 10+
 
 ## What it does
 
@@ -20,18 +20,19 @@ All your messages that are waiting for a reply — email, chat and work apps —
 
 ## Connections in this version
 
-| Source | How | Reply |
+| Source | How | Reply from One Inbox |
 |---|---|---|
-| Any email account — Gmail, Outlook.com, Yahoo, iCloud, GMX, AOL, Zoho Mail, Fastmail, Yandex, company mail | Email address + password or app password (IMAP/SMTP); no registration needed | Yes, with attachments, reply all, signature |
-| Gmail | Full connection (Gmail API) — optional, needs a one-time Google registration | Yes, with attachments, scheduling |
-| Outlook / Microsoft 365 | Full connection (Microsoft Graph) | Yes, with attachments, scheduling, meeting answers |
-| Teams chats | Full connection (Microsoft Graph, same sign-in as Outlook) | Yes |
-| WhatsApp, Viber, Slack, Skype, Teams channels, Jira, Confluence, Zoho CRM, Telegram, Signal, Messenger, SMS, LinkedIn, Google Chat, Discord, GitHub, Asana, Trello, Notion, Salesforce, HubSpot, Zendesk | Read from Android notifications | Through the app's own notification, while it's showing |
+| Any email account — Gmail, Yahoo, iCloud, GMX, AOL, Zoho Mail, Fastmail, Yandex, company mail | Email address + password or app password (IMAP/SMTP); no registration | Yes: reply, reply all, forward, attachments, signature, scheduling |
+| Outlook + Teams chats (Microsoft 365 / Outlook.com) | Sign in with Microsoft — paste your free Microsoft app ID into the app once | Yes, plus meeting answers |
+| Gmail (alternative) | Sign in with Google — needs a Google registration built into the app | Yes |
+| Jira + Confluence (Atlassian Cloud) | Atlassian API token | Yes, as a comment |
+| Slack | User token from a small Slack app you add to your workspace | Yes, as you (in channels: in the thread) |
+| Zoho CRM | Self client (client ID, secret, one-time code) | Yes, as a note on the record |
+| WhatsApp, Viber, Telegram, Signal, SMS and any other app on the phone | Read from Android notifications | Through the app's notification while it's showing |
 
-Any other app on the phone can be added by name (**Settings › Add an app or account**) and is read from its notifications.
-Passwords and sign-in tokens are stored encrypted on the phone only.
-
-Full Slack, Jira, Confluence and Zoho CRM connections are planned for a later version.
+When an app is both connected fully and read from notifications (Gmail, Outlook, Teams, Slack…), its notification triggers an
+immediate check of the account, and the notification copy is replaced by the full message — so it can always be answered here.
+Passwords, tokens and sign-ins are stored encrypted on the phone only and survive app updates.
 
 ## Getting started
 
@@ -48,10 +49,10 @@ app/src/main/java/com/oneinbox/app/
   data/      Room database, settings (DataStore), Repository
   ingest/    NotificationListenerService + replying through notifications
   auth/      Google & Microsoft sign-in (AppAuth, PKCE), encrypted token storage
-  sync/      Gmail, Microsoft Graph (Outlook, Teams) and IMAP/SMTP email connectors, sync engine, background jobs
+  sync/      Gmail, Microsoft Graph (Outlook, Teams), IMAP/SMTP, Atlassian (Jira, Confluence), Slack and Zoho CRM connectors, sync engine, jobs
   notify/    The app's own notifications (reply / done / snooze buttons)
   widget/    Home-screen widget
-  ui/        Compose screens: home, rows, sheets, reply, search, settings, add app, email account, contact, rules, learned
+  ui/        Compose screens: home, rows, sheets, reply, search, settings, add app, email account, service setup, contact, rules, learned
 keystore/    Shared debug signing key, so each new build installs over the previous one
 .github/     GitHub build: tests, APK release, emulator screenshots
 ```

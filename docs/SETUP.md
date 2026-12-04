@@ -18,8 +18,8 @@ You need:
 4. Open One Inbox. Tap **Turn on** in the yellow banner and switch on **One Inbox message reader** — this lets it read your
    messaging apps (WhatsApp, Viber, Slack…).
 
-Every new build installs over the previous one and keeps your data, because all builds are signed with the same key
-(`keystore/oneinbox-debug.jks`).
+Every new build installs over the previous one and keeps your data — messages, settings, passwords and sign-ins —
+because all builds are signed with the same key (`keystore/oneinbox-debug.jks`) and get a higher version number.
 
 > **About that key:** it is in the public repository, so anyone could build an app that Android treats as an update of yours.
 > That's fine for personal testing. Before sharing the app with others, create your own key and add it as repository
@@ -50,12 +50,55 @@ Yandex) or **Other email (IMAP)** › enter your email address and password › 
 ## 3. Add any other app
 
 **Settings › Add an app or account** › type the app's name. One Inbox suggests matches from the apps installed on your
-phone and from its built-in list. Pick one, choose what kind of app it is (chat, email, team, issues…), and its messages
-start appearing — they're read from its notifications, so nothing else is needed.
+phone and from its built-in list. Pick one — apps with a full connection (Outlook, Teams, Jira, Confluence, Slack, Zoho CRM)
+offer it, everything else is read from its notifications. Connected apps are listed under **Settings › Connections**, where
+you can pause or remove each one.
 
 ---
 
-## 4. Optional: Sign in with Google (Gmail)
+## 4. Sign in with Microsoft (Outlook + Teams)
+
+Needed for Teams chats and for Outlook.com / Microsoft 365 mail (Microsoft no longer accepts passwords from other apps).
+You register a free "app" with Microsoft once and paste its ID into One Inbox — no rebuild needed.
+
+In One Inbox: **Settings › Add an app or account › Outlook (or Teams) › Sign in with Microsoft**. The screen shows these steps with
+links and copy buttons:
+
+1. Open <https://entra.microsoft.com> › **App registrations › New registration**. Name `One Inbox`; account types
+   **Accounts in any organizational directory and personal Microsoft accounts**.
+2. Redirect URI: **Public client/native (mobile & desktop)** = `com.oneinbox.app://auth` › **Register**.
+3. **API permissions › Add a permission › Microsoft Graph › Delegated**: `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`,
+   `Chat.ReadWrite`, `User.Read`, `offline_access`.
+4. Copy the **Application (client) ID** into One Inbox and tap **Save and sign in**. (If you registered it for your organization
+   only, also paste the **Directory (tenant) ID**.)
+
+**Work accounts:** many companies only allow apps their IT approved. If sign-in says "Need admin approval", send your IT admin
+the ID and the permission list.
+
+**Teams channels:** reading channel posts needs an admin-only permission, so channel posts still come from the Teams app's notifications.
+
+## 5. Jira and Confluence (Atlassian Cloud)
+
+**Add an app or account › Jira (or Confluence) › Atlassian API token.** Create a token at
+<https://id.atlassian.com/manage-profile/security/api-tokens>, then enter your site (`yourcompany.atlassian.net`), your Atlassian
+email and the token. You get comments on issues you're assigned, reported or watching, issues newly assigned to you, comments on
+your Confluence pages and mentions; replies are posted as comments.
+
+## 6. Slack
+
+**Add an app or account › Slack › Slack token.** At <https://api.slack.com/apps> choose **Create New App › From a manifest**, pick
+your workspace, paste the manifest One Inbox shows (it has a Copy button), create, **Install to Workspace**, then copy the
+**User OAuth Token** (`xoxp-…`). Some workspaces need an admin to approve the app. You get direct and group messages, and
+channel messages that @mention you; replies go out as you.
+
+## 7. Zoho CRM
+
+**Add an app or account › Zoho CRM › self client.** Pick your Zoho region, open the API console
+(`api-console.zoho.<region>`), **Add Client › Self Client**, copy the Client ID and secret, then **Generate Code** with scope
+`ZohoCRM.modules.ALL,ZohoCRM.users.READ` and paste the code right away (it expires in minutes). You get open tasks other people
+gave you and new notes; replies are added as notes on the record.
+
+## 8. Optional: Sign in with Google (Gmail)
 
 Use this instead of an app password if you prefer Google's own sign-in. Google needs to know your copy of the app exists,
 so you create an "OAuth client" for it once.
@@ -87,32 +130,7 @@ Publishing the app to other people would need Google's security review.
 
 ---
 
-## 5. Optional: Sign in with Microsoft (Outlook + Teams)
-
-One Microsoft sign-in connects both Outlook mail and Teams chats.
-
-1. Go to <https://entra.microsoft.com/> and sign in (any Microsoft account works; a work account may need your IT admin, see below).
-2. **Identity › Applications › App registrations › New registration**:
-   - Name: `One Inbox`
-   - Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**
-   - Redirect URI: platform **Public client/native (mobile & desktop)**, value `com.oneinbox.app://auth`
-   - **Register**.
-3. Copy the **Application (client) ID** from the overview page.
-4. **API permissions › Add a permission › Microsoft Graph › Delegated permissions**, add:
-   `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Chat.ReadWrite`, `offline_access`, `openid`, `profile`, `email`.
-5. **Authentication** › make sure **Allow public client flows** is **Yes** › Save.
-6. Add it as a repository secret named `MICROSOFT_CLIENT_ID` (same place as in part 4).
-7. Install the next build, then **Settings › Sign in with Microsoft** › sign in › accept.
-
-**Work accounts:** many companies only allow apps their IT department approved. If sign-in says
-"Need admin approval", send your IT admin the client ID and the permission list above and ask them to grant consent.
-
-**Teams channels:** reading channel posts needs a permission only admins can grant, so this version reads
-Teams **chats** (1:1, group and meeting chats) through the connection, and channel posts through the Teams app's notifications.
-
----
-
-## 6. Everyday notes
+## 9. Everyday notes
 
 - **Reading other apps** uses Android's notification access, the same thing smartwatches use. It sees messages that arrive
   while access is on — no older history — and can reply only while the original notification is still showing.
@@ -121,11 +139,11 @@ Teams **chats** (1:1, group and meeting chats) through the connection, and chann
 - **Widget:** long-press your home screen › Widgets › One Inbox.
 - **Privacy:** messages, passwords and sign-in tokens (encrypted) and everything the app learns stay on the phone and are excluded from backups.
 
-## 7. Troubleshooting
+## 10. Troubleshooting
 
 | What you see | What to do |
 |---|---|
-| "Add your Google/Microsoft client ID first" | The repository secret is missing or wrong; fix it and install the next build. Or use an email password instead (part 2). |
+| "Add your Google client ID first" | Google sign-in isn't built in; use an email address + app password instead (part 2), or see part 8. Microsoft: paste your app ID in the app (part 4). |
 | "The email server refused the address or password" | Most providers need an **app password**, not your normal one — use the link on the screen. |
 | "Couldn't reach the mail server" | Check the connection; for company mail, switch on **Server settings** and enter the IMAP/SMTP details from IT. |
 | "App not installed" when updating | The old copy was signed with a different key. Uninstall it once, then install. |
