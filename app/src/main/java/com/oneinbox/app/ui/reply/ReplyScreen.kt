@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oneinbox.app.data.AttachmentRef
+import com.oneinbox.app.data.appId
 import com.oneinbox.app.data.ReplyMode
 import com.oneinbox.app.data.ReplyRequest
 import com.oneinbox.app.domain.Apps

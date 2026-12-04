@@ -5,6 +5,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import com.oneinbox.app.OneInboxApp
+import com.oneinbox.app.data.appId
 import com.oneinbox.app.domain.AppInfo
 import com.oneinbox.app.domain.Apps
 import com.oneinbox.app.domain.Kind

@@ -190,8 +190,8 @@ private fun AtlassianSetup(vm: MainViewModel, fixAccount: String?) {
             LinkButton("Open id.atlassian.com", "https://id.atlassian.com/manage-profile/security/api-tokens")
         }
         Step(2, "Fill in your site, the email you sign in to Atlassian with, and paste the token.")
-        Field(site, { site = it }, "Site", KeyboardType.Uri, "yourcompany.atlassian.net")
-        Field(email, { email = it }, "Atlassian email", KeyboardType.Email)
+        Field(site, { site = it }, "Site", keyboard = KeyboardType.Uri, hint = "yourcompany.atlassian.net")
+        Field(email, { email = it }, "Atlassian email", keyboard = KeyboardType.Email)
         Field(token, { token = it }, "API token", secret = true)
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(jira, { jira = it }); Text("Jira", color = p.text); Box(Modifier.width(16.dp))
