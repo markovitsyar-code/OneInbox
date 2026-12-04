@@ -22,17 +22,23 @@ All your messages that are waiting for a reply — email, chat and work apps —
 
 | Source | How | Reply |
 |---|---|---|
-| Gmail | Full connection (Gmail API) | Yes, with attachments, scheduling |
+| Any email account — Gmail, Outlook.com, Yahoo, iCloud, GMX, AOL, Zoho Mail, Fastmail, Yandex, company mail | Email address + password or app password (IMAP/SMTP); no registration needed | Yes, with attachments, reply all, signature |
+| Gmail | Full connection (Gmail API) — optional, needs a one-time Google registration | Yes, with attachments, scheduling |
 | Outlook / Microsoft 365 | Full connection (Microsoft Graph) | Yes, with attachments, scheduling, meeting answers |
 | Teams chats | Full connection (Microsoft Graph, same sign-in as Outlook) | Yes |
 | WhatsApp, Viber, Slack, Skype, Teams channels, Jira, Confluence, Zoho CRM, Telegram, Signal, Messenger, SMS, LinkedIn, Google Chat, Discord, GitHub, Asana, Trello, Notion, Salesforce, HubSpot, Zendesk | Read from Android notifications | Through the app's own notification, while it's showing |
+
+Any other app on the phone can be added by name (**Settings › Add an app or account**) and is read from its notifications.
+Passwords and sign-in tokens are stored encrypted on the phone only.
 
 Full Slack, Jira, Confluence and Zoho CRM connections are planned for a later version.
 
 ## Getting started
 
-See **[docs/SETUP.md](docs/SETUP.md)** — building in Android Studio, and the one-time Google and Microsoft registrations
-(your own client IDs go in `secrets.properties`, which is never committed).
+**Download the app:** every push to `main` is built on GitHub and published under
+[**Releases**](../../releases/latest) as `OneInbox-N.apk` — open that page on your phone, download and install.
+
+See **[docs/SETUP.md](docs/SETUP.md)** for installing, connecting accounts, and the optional Google and Microsoft registrations.
 
 ## Project layout
 
@@ -42,16 +48,16 @@ app/src/main/java/com/oneinbox/app/
   data/      Room database, settings (DataStore), Repository
   ingest/    NotificationListenerService + replying through notifications
   auth/      Google & Microsoft sign-in (AppAuth, PKCE), encrypted token storage
-  sync/      Gmail and Microsoft Graph (Outlook, Teams) connectors, sync engine, background jobs
+  sync/      Gmail, Microsoft Graph (Outlook, Teams) and IMAP/SMTP email connectors, sync engine, background jobs
   notify/    The app's own notifications (reply / done / snooze buttons)
   widget/    Home-screen widget
-  ui/        Compose screens: home, rows, sheets, reply, search, settings, contact, rules, learned
+  ui/        Compose screens: home, rows, sheets, reply, search, settings, add app, email account, contact, rules, learned
+keystore/    Shared debug signing key, so each new build installs over the previous one
+.github/     GitHub build: tests, APK release, emulator screenshots
 ```
 
 Run the unit tests with `./gradlew test`.
 
 ## Status
 
-This is a first version written without access to a device or the Android build tools, so expect a short round of
-build fixes in Android Studio on first open. The decision logic in `domain/` (learning, rules, ranking, grouping,
-search) is compiled and covered by unit tests.
+Builds and unit tests pass on GitHub. The decision logic in `domain/` (learning, rules, ranking, grouping, search) is covered by unit tests.

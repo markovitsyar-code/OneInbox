@@ -25,7 +25,7 @@ import java.io.File
 class ScreenshotTour {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val app get() = inst.targetContext.applicationContext as OneInboxApp
-    private val dir by lazy { File(inst.targetContext.getExternalFilesDir(null), "shots").apply { deleteRecursively(); mkdirs() } }
+    private val dir by lazy { File(inst.targetContext.filesDir, "shots").apply { deleteRecursively(); mkdirs() } }
 
     private fun msg(
         n: Int, appId: String, from: String, subject: String, body: String, minutesAgo: Long,

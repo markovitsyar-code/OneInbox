@@ -127,8 +127,8 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -e class com.oneinbox.app.ScreenshotTour com.oneinbox.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.log
-            mkdir -p shots && adb pull /sdcard/Android/data/com.oneinbox.app/files/shots/. shots/ || true
-            ls -la shots
+            adb exec-out run-as com.oneinbox.app tar cf - files/shots > shots.tar
+            mkdir -p shots && tar xf shots.tar -C shots --strip-components=2 && ls -la shots
       - name: Keep the screenshots
         if: always()
         run: |
