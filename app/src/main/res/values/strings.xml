@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">One Inbox</string>
+    <string name="listener_label">One Inbox message reader</string>
+    <string name="widget_label">One Inbox</string>
+    <string name="widget_description">Unread messages waiting for your reply</string>
+</resources>
