@@ -56,6 +56,13 @@ class DesktopVm(val g: AppGraph) {
     var search by mutableStateOf("")
     var focusSearch by mutableStateOf(false)
 
+    // Settings: the open topic, the search, and each page's scroll position (Back returns to the same place).
+    var settingsTopic by mutableStateOf("accounts")
+    var settingsQuery by mutableStateOf("")
+    var settingsHighlight by mutableStateOf<String?>(null)
+    private val scrolls = mutableMapOf<String, androidx.compose.foundation.ScrollState>()
+    fun scrollFor(key: String) = scrolls.getOrPut(key) { androidx.compose.foundation.ScrollState(0) }
+
     fun say(text: String, undo: (suspend () -> Unit)? = null) { toast = Toast(text, undo = undo) }
 
     // ---------------- messages ----------------

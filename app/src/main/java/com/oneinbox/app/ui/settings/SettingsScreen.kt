@@ -269,7 +269,8 @@ private fun SearchResults(vm: MainViewModel, st: InboxState) {
                     if (e.sub.isNotBlank()) Text(e.sub, color = p.muted, fontSize = 12.sp)
                 }
                 // On/off settings change right here.
-                if (e.on != null && e.set != null) Switch(e.on, { e.set.invoke(it) })
+                val set = e.set
+                if (e.on != null && set != null) Switch(e.on, { set(it) })
                 else Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = p.muted)
             }
         }

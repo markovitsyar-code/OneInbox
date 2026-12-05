@@ -251,10 +251,10 @@ private fun Warnings(vm: DesktopVm, st: InboxState) {
     if (vm.g.windowsNotifications.available && access == "Denied" && vm.repo.kv("win.setupDone") == "1")
         banner("One Inbox can't read Windows notifications, so new WhatsApp messages won't show here", "Fix") { vm.dialog = Dialog.WindowsSetup }
     st.accounts.filter { it.health == "expired" }.forEach { a ->
-        banner("${a.address} sign-in expired — new messages aren't syncing", "Fix") { vm.page = Page.SETTINGS }
+        banner("${a.address} sign-in expired — new messages aren't syncing", "Fix") { vm.settingsTopic = "accounts"; vm.page = Page.SETTINGS }
     }
     val cloud by vm.g.cloud.collectAsState()
-    if (cloud.on && cloud.error != null) banner("Phone & PC sync: ${cloud.error}", "Open") { vm.page = Page.SETTINGS }
+    if (cloud.on && cloud.error != null) banner("Phone & PC sync: ${cloud.error}", "Open") { vm.settingsTopic = "sync"; vm.page = Page.SETTINGS }
 }
 
 // ---------------- sections ----------------
@@ -271,7 +271,7 @@ private fun ColumnScope.Sections(vm: DesktopVm, st: InboxState) {
     if (sections.isEmpty()) {
         Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No sections.", color = p.muted)
-            TextButton(onClick = { vm.page = Page.SETTINGS }) { Text("Add sections in Settings") }
+            TextButton(onClick = { vm.settingsTopic = "inbox"; vm.page = Page.SETTINGS }) { Text("Add sections in Settings") }
         }
         return
     }
