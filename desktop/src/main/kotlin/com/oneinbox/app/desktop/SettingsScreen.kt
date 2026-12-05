@@ -123,7 +123,7 @@ private fun entries(vm: DesktopVm, st: InboxState): List<Entry> {
     fun t(key: String, page: String, title: String, sub: String, on: Boolean, words: String = "", f: (Settings, Boolean) -> Settings) =
         Entry(key, page, title, sub, words, on) { v -> vm.updateSettings { f(it, v) } }
     return listOf(
-        Entry("acc.add", "accounts", "Add a connection", "Outlook + Teams, Gmail, email, Slack, Jira, Confluence, Zoho", "connect sign in"),
+        Entry("acc.add", "accounts", "Add an app or account", "Outlook, Teams, Gmail, email, Slack, Jira, Zoho, WhatsApp, Claude, ChatGPT, GitHub…", "connect sign in claude chatgpt github visual studio"),
         Entry("acc.list", "accounts", "Connected accounts", "Signed-in accounts, sign-in problems, remove an account", "outlook gmail teams slack jira zoho email"),
         Entry("acc.notif", "accounts", "Apps read from Windows notifications", "WhatsApp Desktop and others, and notification access", "whatsapp telegram signal notification access"),
         Entry("sync.on", "sync", "Sync with your phone", "Google Drive sync with the phone app", "drive passphrase android mobile"),
@@ -320,15 +320,8 @@ private fun TopicPage(vm: DesktopVm, st: InboxState, id: String) {
                     }
                 }
                 Item(vm, "acc.add") {
-                    var menu by remember { mutableStateOf(false) }
                     Box(Modifier.padding(vertical = 6.dp)) {
-                        Button(onClick = { menu = true }) { Icon(Icons.Outlined.Add, null); Text("  Add a connection") }
-                        DropdownMenu(menu, { menu = false }) {
-                            listOf("microsoft" to "Outlook + Teams", "google" to "Gmail", "imap" to "Other email (address and password)",
-                                "atlassian" to "Jira + Confluence", "slack" to "Slack", "zoho" to "Zoho CRM").forEach { (k, l) ->
-                                DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; vm.dialog = Dialog.Connect(k) })
-                            }
-                        }
+                        Button(onClick = { vm.dialog = Dialog.AddApp }) { Icon(Icons.Outlined.Add, null); Text("  Add an app or account") }
                     }
                 }
             }
@@ -535,16 +528,13 @@ private fun WindowsNotificationsSection(vm: DesktopVm, st: InboxState) {
         if (access != "Allowed" && access != "Unavailable") Button(onClick = { vm.dialog = Dialog.WindowsSetup }) { Text("Set up") }
     }
     val read = WindowsNotifications.readApps(st.settings.connectedApps)
-    val candidates = (listOf("whatsapp", "telegram", "signal", "messenger", "discord") + seen.mapNotNull { WindowsNotifications.appIdFor(it) } + read).distinct()
-    Text("Apps to read", color = p.text, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+    Text("Apps read from notifications", color = p.text, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
     Box(Modifier.padding(vertical = 8.dp)) {
         ChipFlow {
-            candidates.forEach { id ->
-                val full = st.accounts.any { it.appId == id }
-                Pill(Apps.get(id).name + if (full) " (signed in)" else "", id in read && !full, {
-                    vm.updateSettings { s -> s.copy(connectedApps = if (id in read) read - id else read + id) }
-                })
+            read.sortedBy { Apps.get(it).name.lowercase() }.forEach { id ->
+                Pill(Apps.get(id).name + "  ✕", true, { vm.removeNotificationApp(id) })
             }
+            Pill("+ Add an app", false, { vm.dialog = Dialog.AddApp })
         }
     }
     Text("Apps you're signed in to (Outlook, Teams, Gmail, Slack…) come in through their connection, not their notifications.",

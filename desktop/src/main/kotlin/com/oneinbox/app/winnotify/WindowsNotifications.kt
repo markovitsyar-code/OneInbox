@@ -34,7 +34,7 @@ class WindowsNotifications(private val repo: Repository, private val scope: Coro
     val access: StateFlow<String> = _access
 
     /** Apps seen in the notification center (display names), for the list in Settings. */
-    private val _seenApps = MutableStateFlow<Set<String>>(emptySet())
+    private val _seenApps = MutableStateFlow(repo.kv("win.seenApps")?.split('\n')?.filter { it.isNotBlank() }?.toSet() ?: emptySet())
     val seenApps: StateFlow<Set<String>> = _seenApps
 
     /** The last error the helper reported (shown in the setup window). */
@@ -113,8 +113,13 @@ class WindowsNotifications(private val repo: Repository, private val scope: Coro
     private fun handle(o: JsonObject) {
         val appName = o["app"]?.jsonPrimitive?.content.orEmpty()
         if (appName.isBlank() || appName.contains("One Inbox", true)) return
-        _seenApps.value = _seenApps.value + appName
-        val appId = appIdFor(appName) ?: return
+        if (appName !in _seenApps.value) {
+            _seenApps.value = _seenApps.value + appName
+            repo.putKv("win.seenApps", _seenApps.value.joinToString("\n"))
+        }
+        // Apps you added yourself (Claude, ChatGPT, Visual Studio…) are matched by their name.
+        val custom = repo.store.currentUser().customApps
+        val appId = custom.firstOrNull { appName.contains(it.packageName, true) || appName.contains(it.name, true) }?.id ?: appIdFor(appName) ?: return
         val s = repo.store.current()
         if (appId !in readApps(s.connectedApps) || appId in s.mutedApps) return
         // Apps fully connected (Gmail, Outlook, Teams, Slack…) come in through their connection instead.

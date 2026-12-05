@@ -420,3 +420,66 @@ fun FirstRun(vm: DesktopVm, st: InboxState) {
         if (st.accounts.isNotEmpty()) Text("${st.accounts.size} account(s) already connected.", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     }
 }
+
+// ---------------- add an app or account (same idea as the phone's "Add an app or account") ----------------
+
+@Composable
+fun AddAppDialog(vm: DesktopVm, st: InboxState) {
+    val p = LocalPalette.current
+    var q by remember { mutableStateOf("") }
+    val seen by vm.g.windowsNotifications.seenApps.collectAsState()
+    val read = com.oneinbox.app.winnotify.WindowsNotifications.readApps(st.settings.connectedApps)
+    val needle = q.trim()
+    fun match(name: String) = needle.isEmpty() || name.contains(needle, true)
+
+    // Sign-in connections: full history and replies from One Inbox.
+    val full = listOf(
+        Triple("microsoft", "Outlook + Teams", "outlook"), Triple("google", "Gmail", "gmail"),
+        Triple("imap", "Other email (Yahoo, iCloud, work mail…)", "imap"), Triple("atlassian", "Jira + Confluence", "jira"),
+        Triple("slack", "Slack", "slack"), Triple("zoho", "Zoho CRM", "zoho"),
+    ).filter { (_, name, _) -> match(name) || (needle.isNotEmpty() && listOf("teams", "confluence", "email", "mail").any { it.contains(needle, true) && name.contains(it, true) }) }
+    // Apps that show Windows notifications: the ones seen on this PC first, then the known list.
+    val seenIds = seen.mapNotNull { com.oneinbox.app.winnotify.WindowsNotifications.appIdFor(it) }
+    val seenUnknown = seen.filter { com.oneinbox.app.winnotify.WindowsNotifications.appIdFor(it) == null && !it.contains("One Inbox", true) }
+    val known = (seenIds + com.oneinbox.app.domain.Apps.catalog.map { it.id }).distinct()
+        .filter { it !in read && match(com.oneinbox.app.domain.Apps.get(it).name) }
+
+    DialogFrame("Add an app or account", "Sign in for full history and replies, or read any app's Windows notifications", { vm.dialog = null }, width = 620.dp) {
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true,
+            placeholder = { Text("Type an app's name — e.g. Claude, ChatGPT, GitHub, Teams") })
+        if (full.isNotEmpty()) {
+            Label("Sign in · full history and replies")
+            full.forEach { (kind, name, appId) ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { vm.dialog = Dialog.Connect(kind) }.padding(vertical = 8.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    com.oneinbox.app.ui.AppTile(appId, 30.dp)
+                    Text(name, color = p.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text("Sign in ›", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Label("Read from Windows notifications · new messages only")
+        val unknownHits = seenUnknown.filter { match(it) }
+        (unknownHits.map { it to null as String? } + known.take(if (needle.isEmpty()) 16 else 40).map { com.oneinbox.app.domain.Apps.get(it).name to it }).forEach { (name, id) ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .clickable { if (id != null) vm.addNotificationApp(id) else vm.addCustomNotificationApp(name); vm.say("$name will be read from Windows notifications") }
+                .padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                com.oneinbox.app.ui.AppTile(id ?: "custom", 30.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(name, color = p.text, fontSize = 14.sp)
+                    if (id == null || id in seenIds) Text("Seen on this PC", color = p.muted, fontSize = 12.sp)
+                }
+                Text("Add", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (needle.length >= 2 && unknownHits.none { it.equals(needle, true) } && known.none { com.oneinbox.app.domain.Apps.get(it).name.equals(needle, true) }) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { vm.addCustomNotificationApp(needle); vm.say("$needle will be read from Windows notifications") }
+                .padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Add, null, tint = p.accent)
+                Text("Add “$needle” — read its Windows notifications", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Text("For apps read from notifications, the app must be running on this PC with its Windows notifications on. One Inbox shows new messages from then on; answer them in the app itself.",
+            color = p.muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 12.dp))
+    }
+}

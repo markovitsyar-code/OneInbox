@@ -87,6 +87,7 @@ fun Dialogs(vm: DesktopVm, st: InboxState) {
         is Dialog.Connect -> ConnectDialog(vm, st, d.kind)
         Dialog.WindowsSetup -> WindowsSetupDialog(vm)
         Dialog.CloudSetup -> CloudSetupDialog(vm)
+        Dialog.AddApp -> AddAppDialog(vm, st)
     }
 }
 

@@ -32,6 +32,8 @@ sealed interface Dialog {
     data class Connect(val kind: String) : Dialog
     data object WindowsSetup : Dialog
     data object CloudSetup : Dialog
+    /** Add an account (full connection) or an app read from Windows notifications, with search. */
+    data object AddApp : Dialog
 }
 
 data class Toast(val text: String, val id: Long = System.nanoTime(), val undo: (suspend () -> Unit)? = null)
@@ -190,6 +192,23 @@ class DesktopVm(val g: AppGraph) {
     fun moveSection(id: String, by: Int) = updateUser { u ->
         val l = u.sections.toMutableList(); val i = l.indexOfFirst { it.id == id }; val j = i + by
         if (i < 0 || j !in l.indices) u else { val x = l.removeAt(i); l.add(j, x); u.copy(sections = l) }
+    }
+
+    /** Reads [appId] from Windows notifications (a known app). */
+    fun addNotificationApp(appId: String) = updateSettings { s ->
+        val read = com.oneinbox.app.winnotify.WindowsNotifications.readApps(s.connectedApps)
+        s.copy(connectedApps = read + appId, mutedApps = s.mutedApps - appId)
+    }
+    /** Reads any other Windows app (matched by the name it shows in its notifications). */
+    fun addCustomNotificationApp(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val id = "w_" + clean.lowercase().filter { it.isLetterOrDigit() }
+        updateUser { u -> if (u.customApps.any { it.id == id }) u else u.copy(customApps = u.customApps + com.oneinbox.app.data.CustomAppDto(id, clean, clean, "CHAT")) }
+        addNotificationApp(id)
+    }
+    fun removeNotificationApp(appId: String) = updateSettings { s ->
+        s.copy(connectedApps = com.oneinbox.app.winnotify.WindowsNotifications.readApps(s.connectedApps) - appId)
     }
 
     fun addCategory(c: String) = updateUser { u -> if (u.categories.any { it.equals(c, true) }) u else u.copy(categories = u.categories + c) }
