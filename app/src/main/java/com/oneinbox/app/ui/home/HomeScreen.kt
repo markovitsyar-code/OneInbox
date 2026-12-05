@@ -3,6 +3,7 @@ package com.oneinbox.app.ui.home
 import android.content.Intent
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.background
+import androidx.compose.runtime.LaunchedEffect
 import com.oneinbox.app.data.SwipeAction
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.ExperimentalMaterial3Api
