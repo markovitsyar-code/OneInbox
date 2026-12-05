@@ -142,7 +142,7 @@ private fun Header(vm: MainViewModel, st: InboxState, n: Int, imp: Int, people: 
     }
     val search = @Composable { iconBtn(Icons.Outlined.Search, "Search", false) { vm.go(Screen.Search) } }
     val filter = @Composable { iconBtn(Icons.Outlined.FilterList, "Filter all sections", filterOn) { vm.sheet = Sheet.FilterFor(null) } }
-    val settings = @Composable { iconBtn(if (theme == ThemeId.LANES) Icons.Outlined.Menu else Icons.Outlined.Settings, "Settings", false) { vm.go(Screen.Settings) } }
+    val settings = @Composable { iconBtn(Icons.Outlined.Menu, "Settings", false) { vm.go(Screen.Settings) } }
     // Check every connected account now; spins while checking.
     val refresh = @Composable {
         if (vm.syncing) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = p.accent) }
