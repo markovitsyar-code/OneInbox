@@ -93,7 +93,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
     }
 
-    Page("Settings", onBack = { vm.back() }) {
+    Page("Settings", "One Inbox version ${com.oneinbox.app.BuildConfig.VERSION_NAME}", onBack = { vm.back() }) {
         // ---------- appearance ----------
         SectionTitle("Appearance")
         Label("View · tap one to switch", top = 4.dp)
