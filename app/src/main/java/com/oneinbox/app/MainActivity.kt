@@ -105,6 +105,8 @@ class MainActivity : FragmentActivity() {
                             is Screen.Reply -> ReplyScreen(vm, sc.id)
                             Screen.Search -> SearchScreen(vm)
                             Screen.Settings -> SettingsScreen(vm)
+                            is Screen.SettingsPage -> com.oneinbox.app.ui.settings.SettingsPageScreen(vm, sc.id)
+                            Screen.NotificationApps -> com.oneinbox.app.ui.settings.NotificationAppsScreen(vm)
                             is Screen.Contact -> ContactScreen(vm, sc.name)
                             Screen.Rules -> RulesScreen(vm)
                             Screen.Learned -> LearnedScreen(vm)

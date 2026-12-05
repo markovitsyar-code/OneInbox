@@ -39,6 +39,10 @@ sealed interface Screen {
     data class Reply(val id: String) : Screen
     data object Search : Screen
     data object Settings : Screen
+    /** One topic of Settings (see ui/settings/SettingsScreen.kt). */
+    data class SettingsPage(val id: String) : Screen
+    /** The full list of apps that can be read from notifications. */
+    data object NotificationApps : Screen
     data class Contact(val name: String) : Screen
     data object Rules : Screen
     data object Learned : Screen
@@ -73,6 +77,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo: Repository get() = c.repo
 
     var stack by mutableStateOf(listOf<Screen>(Screen.Home)); private set
+
+    /** Settings keeps its scroll position per page, so Back returns to the same place. */
+    val settingsScroll = mutableMapOf<String, androidx.compose.foundation.ScrollState>()
+    fun scrollFor(page: String) = settingsScroll.getOrPut(page) { androidx.compose.foundation.ScrollState(0) }
+    /** The setting to point out when a page opens from a search result. */
+    var settingsHighlight by mutableStateOf<String?>(null)
+    var settingsQuery by mutableStateOf("")
     var sheet by mutableStateOf<Sheet?>(null)
     var toast by mutableStateOf<Toast?>(null)
     /** null = not selecting. */

@@ -276,9 +276,10 @@ private fun AppBar(vm: MainViewModel, st: InboxState, waiting: List<com.oneinbox
     val g = st.user.globalFilter.toDomain()
     val appsSeen = (st.messages.map { it.appId } + st.accounts.map { it.appId }).distinct()
         .filter { it.isNotBlank() && it !in st.settings.mutedApps }
-        .sortedByDescending { id -> waiting.count { it.appId == id } }
+        // A fixed order (by how many messages each app has), so tiles don't move while you pick several.
+        .sortedWith(compareByDescending<String> { id -> st.messages.count { it.appId == id } }.thenBy { Apps.get(it).name })
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AppBarItem("All", if (g.apps.isEmpty()) p.accent else null, waiting.size, label = "All") { vm.setFilter(null, g.copy(apps = emptySet())) }
+        AppBarItem(if (g.apps.size > 1) "${g.apps.size}" else "All", if (g.apps.isEmpty()) p.accent else null, waiting.size, label = if (g.apps.isEmpty()) "All" else "Show all apps") { vm.setFilter(null, g.copy(apps = emptySet())) }
         appsSeen.forEach { id ->
             val on = id in g.apps
             val expired = st.accounts.any { it.appId == id && it.health == "expired" }

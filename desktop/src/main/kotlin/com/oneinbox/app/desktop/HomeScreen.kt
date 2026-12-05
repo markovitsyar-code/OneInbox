@@ -189,15 +189,16 @@ private fun AppBar(vm: DesktopVm, st: InboxState, waiting: List<com.oneinbox.app
     val g = st.user.globalFilter.toDomain()
     val apps = (st.messages.map { it.appId } + st.accounts.map { it.appId }).distinct()
         .filter { it.isNotBlank() && it !in st.settings.mutedApps }
-        .sortedByDescending { id -> waiting.count { it.appId == id } }
+        .sortedWith(compareByDescending<String> { id -> st.messages.count { it.appId == id } }.thenBy { Apps.get(it).name })
     if (apps.isEmpty()) return
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        AppChip("All", null, waiting.size, g.apps.isEmpty()) { vm.setFilter(null, g.copy(apps = emptySet())) }
+        AppChip(if (g.apps.isEmpty()) "All" else "All apps", null, waiting.size, g.apps.isEmpty()) { vm.setFilter(null, g.copy(apps = emptySet())) }
         apps.forEach { id ->
             val expired = st.accounts.any { it.appId == id && it.health == "expired" }
             AppChip(Apps.get(id).name, id, waiting.count { it.appId == id }, id in g.apps, expired) { vm.toggleAppFilter(id) }
         }
+        Text(if (g.apps.isEmpty()) "Click apps to show only them" else "${g.apps.size} selected · click more to add", color = LocalPalette.current.muted, fontSize = 12.sp)
     }
 }
 

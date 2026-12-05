@@ -196,7 +196,8 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
 
 /** Full-screen page with a back arrow and title. */
 @Composable
-fun Page(title: String, subtitle: String = "", onBack: () -> Unit, actions: @Composable () -> Unit = {}, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun Page(title: String, subtitle: String = "", onBack: () -> Unit, actions: @Composable () -> Unit = {}, bottom: @Composable () -> Unit = {},
+         scroll: androidx.compose.foundation.ScrollState? = null, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.background(p.bg).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,7 +209,7 @@ fun Page(title: String, subtitle: String = "", onBack: () -> Unit, actions: @Com
             actions()
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 0.dp).background(p.line).heightIn(min = 1.dp, max = 1.dp))
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+        Column(Modifier.weight(1f).verticalScroll(scroll ?: rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
         bottom()
     }
 }
