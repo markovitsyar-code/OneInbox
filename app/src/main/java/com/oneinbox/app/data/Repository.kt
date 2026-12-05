@@ -140,7 +140,9 @@ class Repository(
         val existing = db.messages().getMany(incoming.map { it.id }).associateBy { it.id }
         val fresh = mutableListOf<Message>()
         val merged = incoming.map { m ->
-            val old = existing[m.id]?.toDomain()
+            // Apps re-post notifications (new time, same text): match those to the message already here,
+            // so one the user marked done stays done instead of coming back as a new unread message.
+            val old = existing[m.id]?.toDomain() ?: if (m.source == Source.NOTIFICATION) repostOf(m) else null
             if (old == null) { fresh += m; m }
             else old.copy(
                 subject = m.subject.ifBlank { old.subject },
@@ -157,6 +159,16 @@ class Repository(
         return fresh
     }
 
+    private fun norm(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
+
+    /** The message a re-posted notification repeats: same app, sender, chat and text within a week. */
+    private suspend fun repostOf(m: Message): Message? {
+        val body = norm(m.body)
+        if (body.length < 12) return null // "ok", "👍": too short to tell a repeat from a new message
+        return db.messages().inWindow(m.appId, m.ts - 7 * 86_400_000L, m.ts + 3_600_000L).map { it.toDomain() }
+            .firstOrNull { it.source == Source.NOTIFICATION && it.id != m.id && it.from == m.from && it.group == m.group && norm(it.body) == body }
+    }
+
     /**
      * For each message that came through a full connection, removes the notification copy of it,
      * moving over the rating, labels, status and snooze the user gave the copy.
@@ -171,7 +183,7 @@ class Repository(
             if (copies.isEmpty()) continue
             val c = copies.first()
             keep += MessageEntity.from(api.copy(
-                rating = api.rating ?: c.rating, category = api.category.ifBlank { c.category },
+                rating = api.rating ?: c.rating, categories = (api.categories + c.categories).distinct(),
                 labels = (api.labels + c.labels).distinct(), status = if (c.status != Status.WAITING) c.status else api.status,
                 snoozeUntil = api.snoozeUntil ?: c.snoozeUntil, draft = api.draft.ifBlank { c.draft },
             ))
@@ -188,6 +200,8 @@ class Repository(
 
     private suspend fun setStatus(ids: List<String>, status: Status) {
         db.messages().setStatus(ids, status.key)
+        // Done means done: a snooze on it must not bring it back later.
+        if (status != Status.WAITING) db.messages().setSnooze(ids, null)
         onChanged()
         val settings = store.current()
         db.messages().getMany(ids).map { it.toDomain() }.forEach { m ->
@@ -213,7 +227,7 @@ class Repository(
 
     /** Rates/categorizes/labels and teaches the learner. Empty values on a multi-select keep what each message had. */
     suspend fun rate(
-        ids: List<String>, rating: Rating?, category: String, labels: List<String>,
+        ids: List<String>, rating: Rating?, categories: List<String>, labels: List<String>,
         multi: Boolean, alsoFromSameSender: Boolean = false, makeRule: Boolean = false, vip: Boolean? = null,
     ) {
         val brain = loaded().brain
@@ -225,9 +239,9 @@ class Repository(
         val updated = targets.mapIndexed { i, m ->
             if (multi || i > 0) m.copy(
                 rating = rating ?: m.rating,
-                category = category.ifBlank { m.category },
+                categories = (m.categories + categories).distinct(),
                 labels = (m.labels + labels).distinct(),
-            ) else m.copy(rating = rating, category = category, labels = labels)
+            ) else m.copy(rating = rating, categories = categories, labels = labels)
         }
         db.messages().upsert(updated.map(MessageEntity::from))
         learnMutex.withLock {
@@ -237,8 +251,8 @@ class Repository(
         if (!multi && targets.isNotEmpty()) {
             val name = brain.canon(targets[0].from)
             if (vip != null) store.updateUser { u -> u.copy(vips = if (vip) u.vips + name else u.vips - name) }
-            if (makeRule && (rating != null || category.isNotBlank() || labels.isNotEmpty())) {
-                addRule(Rule(newId(), RuleField.FROM, name, rating, category, labels.firstOrNull().orEmpty()))
+            if (makeRule && (rating != null || categories.isNotEmpty() || labels.isNotEmpty())) {
+                addRule(Rule(newId(), RuleField.FROM, name, rating, categories.firstOrNull().orEmpty(), labels.firstOrNull().orEmpty()))
             }
         }
         onChanged()
@@ -322,6 +336,16 @@ class Repository(
         db.sent().upsert(SentEntity.from(s.copy(state = state)))
     }
     suspend fun dueFollowUps(now: Long) = db.sent().due(now).map { it.toDomain() }
+
+    /** "Waiting on others" items: done = answered, snooze = remind me later, unread = waiting again. */
+    suspend fun sentItems(ids: List<String>) = ids.mapNotNull { db.sent().get(it)?.toDomain() }
+    suspend fun setSentStates(ids: List<String>, state: SentState) {
+        sentItems(ids).forEach { db.sent().upsert(SentEntity.from(it.copy(state = state))) }; onChanged()
+    }
+    suspend fun snoozeSent(ids: List<String>, until: Long) {
+        sentItems(ids).forEach { db.sent().upsert(SentEntity.from(it.copy(due = until, state = SentState.OPEN))) }; onChanged()
+    }
+    suspend fun restoreSent(items: List<SentItem>) { items.forEach { db.sent().upsert(SentEntity.from(it)) }; onChanged() }
 
     // ---------------- rules, people, learning ----------------
 

@@ -15,7 +15,7 @@ class DomainTest {
         group: String = "", rating: Rating? = null, status: Status = Status.WAITING, ago: Long = hour,
         labels: List<String> = emptyList(), category: String = "",
     ) = Message(id, app, "acct", Source.NOTIFICATION, from, subject, "body", now - ago, group = group,
-        rating = rating, status = status, labels = labels, category = category)
+        rating = rating, status = status, labels = labels, categories = listOfNotNull(category.ifBlank { null }))
 
     @Test fun learnsSenderRatingAndPredicts() {
         val l = Learner()
@@ -128,5 +128,15 @@ class DomainTest {
         assertTrue(Filter(ratings = setOf("none"), includeAuto = false).matches(m, b, now))
         assertFalse(Filter(labels = setOf("Contracts"), includeAuto = false).matches(m, b, now))
         assertTrue(Filter(labels = setOf("Contracts"), includeAuto = false).matches(m.copy(labels = listOf("Contracts")), b, now))
+    }
+
+    @Test fun messagesCanHaveSeveralCategories() {
+        val b = Brain()
+        val m = msg("c").copy(categories = listOf("Work", "Finance"))
+        assertTrue(Filter(categories = setOf("Finance")).matches(m, b, now))
+        assertTrue(Filter(q = "cat:work").matches(m, b, now))
+        assertFalse(Filter(categories = setOf("Personal")).matches(m, b, now))
+        val l = Learner().apply { learn(m); learn(m.copy(id = "d")) }
+        assertEquals(setOf("Work", "Finance"), l.suggest(msg("e"), Learner.What.CATEGORY).map { it.value }.toSet())
     }
 }

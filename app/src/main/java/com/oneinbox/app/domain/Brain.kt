@@ -66,7 +66,7 @@ class Brain(
         predicted(m) != null -> RatingSource.AUTO
         else -> RatingSource.NONE
     }
-    fun category(m: Message): String = m.category.ifBlank { ruleFor(m).category }
+    fun categories(m: Message): List<String> = (m.categories + listOfNotNull(ruleFor(m).category.ifBlank { null })).distinct()
     fun labels(m: Message): List<String> = (m.labels + ruleFor(m).labels).distinct()
     fun isVip(m: Message): Boolean = canon(m.from) in vips || ruleFor(m).vip
     fun ratingOrder(m: Message): Int = rating(m)?.order ?: Rating.UNRATED_ORDER

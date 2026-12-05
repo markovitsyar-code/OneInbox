@@ -48,7 +48,7 @@ data class MessageEntity(
     fun toDomain() = Message(
         id = id, appId = appId, account = account, source = Source.valueOf(source), from = fromName,
         subject = subject, body = body, ts = ts, fromAddress = fromAddress, group = groupName,
-        externalId = externalId, threadId = threadId, rating = Rating.of(rating), category = category,
+        externalId = externalId, threadId = threadId, rating = Rating.of(rating), categories = category.split('|').map { it.trim() }.filter { it.isNotEmpty() },
         labels = if (labels.isEmpty()) emptyList() else labels.split(SEP), status = Status.of(status),
         attachment = attachment, mention = mention, invite = invite, inviteResponse = RsvpResponse.of(inviteResponse),
         snoozeUntil = snoozeUntil, back = back, notificationKey = notificationKey, draft = draft,
@@ -58,7 +58,7 @@ data class MessageEntity(
         fun from(m: Message) = MessageEntity(
             id = m.id, appId = m.appId, account = m.account, source = m.source.name, fromName = m.from,
             fromAddress = m.fromAddress, groupName = m.group, subject = m.subject, body = m.body, ts = m.ts,
-            externalId = m.externalId, threadId = m.threadId, rating = m.rating?.key, category = m.category,
+            externalId = m.externalId, threadId = m.threadId, rating = m.rating?.key, category = m.categories.joinToString("|"),
             labels = m.labels.joinToString(SEP), status = m.status.key, attachment = m.attachment, mention = m.mention,
             invite = m.invite, inviteResponse = m.inviteResponse?.key, snoozeUntil = m.snoozeUntil, back = m.back,
             notificationKey = m.notificationKey, draft = m.draft,

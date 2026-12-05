@@ -3,6 +3,12 @@ package com.oneinbox.app.ui.home
 import android.content.Intent
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.background
+import com.oneinbox.app.data.SwipeAction
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -408,10 +414,12 @@ private fun SectionBody(vm: MainViewModel, st: InboxState, dto: SectionDto, isSo
     val p = LocalPalette.current
     val s = dto.toDomain()
     val now = System.currentTimeMillis()
-    val isList = s.type != SectionType.BODY && s.type != SectionType.OTHERS
+    val isSent = s.type == SectionType.OTHERS
+    val isList = s.type != SectionType.BODY && !isSent
     val rows = if (isList) remember(st, dto) { st.brain.sectionRows(st.messages, s, st.user.globalFilter.toDomain(), st.settings.recentDays, now) } else emptyList()
-    val openSent = st.sent.filter { it.state == SentState.OPEN }
-    val count = when { isList -> rows.size.toString(); s.type == SectionType.OTHERS -> openSent.size.toString(); else -> "" }
+    val openSent = if (isSent) remember(st, dto) { sentRows(st, s, now) } else emptyList()
+    val count = when { isList -> rows.size.toString(); isSent -> openSent.size.toString(); else -> "" }
+    val controls = isList || isSent
     val sectionChips = s.filter.chips()
 
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -420,14 +428,14 @@ private fun SectionBody(vm: MainViewModel, st: InboxState, dto: SectionDto, isSo
             Text(title(dto, st), color = p.text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(count, color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (isList && !isSortTarget) Row(
+        if (controls && !isSortTarget) Row(
             Modifier.clip(RoundedCornerShape(8.dp)).background(p.surface2).clickable { vm.cycleSort(dto.id) }.padding(horizontal = 8.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.AutoMirrored.Filled.Sort, "Sort", Modifier.size(14.dp), tint = p.text)
-            Text(" " + s.sort.label.substringBefore(' '), color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(" " + if (isSent && s.sort == SortBy.IMPORTANCE) "Due" else s.sort.label.substringBefore(' '), color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (isList) {
+        if (controls) {
             IconButton(onClick = { vm.sheet = Sheet.FilterFor(dto.id) }) { Icon(Icons.Outlined.FilterList, "Filter this section", tint = if (sectionChips.isNotEmpty()) p.accent else p.text) }
             IconButton(onClick = { vm.toggleSelection() }) { Icon(Icons.Outlined.Checklist, "Select messages", tint = if (vm.selection != null) p.accent else p.text) }
         }
@@ -518,24 +526,83 @@ private fun BodyView(vm: MainViewModel, st: InboxState) {
     }
 }
 
+/** "Waiting on others", filtered and sorted like any other section (Importance = most overdue first). */
+private fun sentRows(st: InboxState, s: com.oneinbox.app.domain.Section, now: Long): List<com.oneinbox.app.domain.SentItem> {
+    val global = st.user.globalFilter.toDomain()
+    // The filters work on messages: look at each sent item as a message to "To", with its subject.
+    fun asMessage(x: com.oneinbox.app.domain.SentItem) = com.oneinbox.app.domain.Message(
+        x.id, x.appId, x.account, com.oneinbox.app.domain.Source.NOTIFICATION, x.to, x.subject, x.subject, x.ts, status = Status.REPLIED)
+    val list = st.sent.filter { it.state == SentState.OPEN }.filter { x ->
+        val m = asMessage(x)
+        // Status filters describe messages, not follow-ups: ignore them here.
+        global.copy(status = null).matches(m, st.brain, now) && s.filter.copy(status = null).matches(m, st.brain, now)
+    }
+    return when (s.sort) {
+        SortBy.DATE -> list.sortedByDescending { it.ts }
+        SortBy.APP -> list.sortedWith(compareBy<com.oneinbox.app.domain.SentItem> { Apps.get(it.appId).name }.thenBy { it.due })
+        SortBy.IMPORTANCE -> list.sortedBy { it.due }
+    }
+}
+
 @Composable
 private fun OthersList(vm: MainViewModel, st: InboxState, open: List<com.oneinbox.app.domain.SentItem>) {
     val p = LocalPalette.current
-    val now = System.currentTimeMillis()
     if (open.isEmpty()) { Text("Nobody owes you an answer right now.", color = p.muted, modifier = Modifier.padding(24.dp)); return }
-    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-        items(open.sortedBy { it.due }, key = { it.id }) { s ->
-            val overdue = s.due < now
-            Row(Modifier.fillMaxWidth().clickable { vm.sheet = Sheet.FollowUp(s.id) }.padding(horizontal = 6.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppTile(s.appId, 28.dp)
-                Column(Modifier.weight(1f)) {
-                    Row { Text("To ${s.to}", color = p.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1); Text(fmtTime(s.ts), color = p.muted, fontSize = 12.sp) }
-                    Text(s.subject, color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        if (overdue) Tag("Follow up · ${((now - s.due) / 86_400_000L).coerceAtLeast(1)}d overdue", p.important)
-                        else Tag("Follow up ${com.oneinbox.app.domain.Snooze.describe(s.due, now)}")
-                        if (s.nudges > 0) Tag("Nudged ${s.nudges}×")
-                    }
+    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 10.dp), contentPadding = PaddingValues(bottom = if (vm.selection != null) 120.dp else 18.dp)) {
+        items(open, key = { it.id }) { s -> SentRow(vm, st, s) }
+    }
+}
+
+/** One "Waiting on others" item: swipe (same actions as messages), tap for follow-up options, select for bulk actions. */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun SentRow(vm: MainViewModel, st: InboxState, s: com.oneinbox.app.domain.SentItem) {
+    val p = LocalPalette.current
+    val now = System.currentTimeMillis()
+    val overdue = s.due < now
+    val selecting = vm.selection != null
+    val selected = vm.selection?.contains(s.id) == true
+    val right = st.settings.swipeRight; val left = st.settings.swipeLeft
+    val state = rememberSwipeToDismissBoxState()
+    LaunchedEffect(state.currentValue) {
+        when (state.currentValue) {
+            SwipeToDismissBoxValue.StartToEnd -> { vm.swipeSent(right, s.id); state.snapTo(SwipeToDismissBoxValue.Settled) }
+            SwipeToDismissBoxValue.EndToStart -> { vm.swipeSent(left, s.id); state.snapTo(SwipeToDismissBoxValue.Settled) }
+            SwipeToDismissBoxValue.Settled -> {}
+        }
+    }
+    fun label(a: SwipeAction) = when (a) { SwipeAction.DONE, SwipeAction.SPAM -> "Answered"; SwipeAction.SNOOZE -> "Remind later"; SwipeAction.UNREAD -> "Waiting"; else -> "Options" }
+    SwipeToDismissBox(
+        state = state, enableDismissFromStartToEnd = !selecting, enableDismissFromEndToStart = !selecting,
+        backgroundContent = {
+            val dir = state.dismissDirection
+            val a = if (dir == SwipeToDismissBoxValue.EndToStart) left else right
+            Box(Modifier.fillMaxSize().background(if (dir == SwipeToDismissBoxValue.Settled) Color.Transparent else if (a == SwipeAction.SNOOZE) Color(0xFFB45309) else Color(0xFF15803D)).padding(horizontal = 22.dp),
+                contentAlignment = if (dir == SwipeToDismissBoxValue.EndToStart) Alignment.CenterEnd else Alignment.CenterStart) {
+                if (dir != SwipeToDismissBoxValue.Settled) Text(label(a), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(if (selected) p.accent.copy(alpha = 0.10f) else p.bg)
+                .combinedClickable(
+                    onClick = { if (selecting) vm.toggleSelect(s.id) else vm.sheet = Sheet.FollowUp(s.id) },
+                    onLongClick = { if (selecting) vm.toggleSelect(s.id) else { vm.toggleSelection(); vm.toggleSelect(s.id) } },
+                ).padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (selecting) Box(
+                Modifier.align(Alignment.CenterVertically).size(24.dp).clip(CircleShape)
+                    .background(if (selected) p.accent else Color.Transparent).border(2.dp, if (selected) p.accent else p.muted, CircleShape),
+            )
+            AppTile(s.appId, 28.dp)
+            Column(Modifier.weight(1f)) {
+                Row { Text("To ${s.to}", color = p.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1); Text(fmtTime(s.ts), color = p.muted, fontSize = 12.sp) }
+                Text(s.subject, color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (overdue) Tag("Follow up · ${((now - s.due) / 86_400_000L).coerceAtLeast(1)}d overdue", p.important)
+                    else Tag("Follow up ${com.oneinbox.app.domain.Snooze.describe(s.due, now)}")
+                    if (s.nudges > 0) Tag("Nudged ${s.nudges}×")
                 }
             }
         }

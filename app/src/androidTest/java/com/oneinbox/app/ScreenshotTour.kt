@@ -34,7 +34,7 @@ class ScreenshotTour {
     ) = Message(
         id = "demo$n", appId = appId, account = "demo", source = Source.NOTIFICATION, from = from, subject = subject,
         body = body, ts = System.currentTimeMillis() - minutesAgo * 60_000, group = group, rating = rating,
-        category = category, labels = labels, status = status, attachment = attachment, mention = mention, invite = invite,
+        categories = listOfNotNull(category.ifBlank { null }), labels = labels, status = status, attachment = attachment, mention = mention, invite = invite,
     )
 
     private val samples = listOf(

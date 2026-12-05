@@ -47,7 +47,8 @@ data class Message(
     val externalId: String = "",
     val threadId: String = "",
     val rating: Rating? = null,
-    val category: String = "",
+    /** A message can be in several categories. */
+    val categories: List<String> = emptyList(),
     val labels: List<String> = emptyList(),
     val status: Status = Status.WAITING,
     val attachment: String = "",

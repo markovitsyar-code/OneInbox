@@ -102,16 +102,14 @@ fun RateSheet(vm: MainViewModel, st: InboxState, ids: List<String>, multi: Boole
     val brain = st.brain
     val name = brain.canon(m.from)
     var rating by remember { mutableStateOf(if (multi) null else m.rating) }
-    var category by remember { mutableStateOf(if (multi) "" else m.category) }
+    var categories by remember { mutableStateOf(if (multi) emptyList() else m.categories) }
     var labels by remember { mutableStateOf(if (multi) emptyList() else m.labels) }
-    var query by remember { mutableStateOf("") }
-    var newCat by remember { mutableStateOf<String?>(null) }
     var alsoSender by remember { mutableStateOf(false) }
     var makeRule by remember { mutableStateOf(false) }
     var vip by remember { mutableStateOf(name in st.user.vips) }
     val learner = brain.learner
     val sr = if (st.settings.suggest && !multi) learner.suggest(m, Learner.What.RATING, name) else emptyList()
-    val sc = if (st.settings.suggest && !multi) learner.suggest(m, Learner.What.CATEGORY, name).filter { it.share >= 0.2 }.take(2).map { it.value } else emptyList()
+    val sc = if (st.settings.suggest && !multi) learner.suggest(m, Learner.What.CATEGORY, name).filter { it.share >= 0.2 }.map { it.value }.filter { it in st.user.categories && it !in categories }.take(3) else emptyList()
     val sl = if (st.settings.suggest && !multi) learner.suggest(m, Learner.What.LABEL, name).map { it.value }.filter { it in st.user.labels && it !in labels }.take(4) else emptyList()
     val others = if (multi) 0 else st.messages.count { it.from == m.from && it.id != m.id }
 
@@ -119,7 +117,7 @@ fun RateSheet(vm: MainViewModel, st: InboxState, ids: List<String>, multi: Boole
         "Rate & label", if (multi) "${ids.size} selected messages" else "${m.from} · ${m.subject}", { vm.sheet = null },
         footer = { Footer {
             OutlinedButton(onClick = { vm.sheet = null }) { Text("Cancel") }
-            Button(onClick = { vm.rate(ids, multi, rating, category, labels, alsoSender, makeRule, if (multi) null else vip) }, modifier = Modifier.weight(1f)) { Text("Save") }
+            Button(onClick = { vm.rate(ids, multi, rating, categories, labels, alsoSender, makeRule, if (multi) null else vip) }, modifier = Modifier.weight(1f)) { Text("Save") }
         } },
     ) {
         Label("Importance", top = 4.dp)
@@ -149,58 +147,61 @@ fun RateSheet(vm: MainViewModel, st: InboxState, ids: List<String>, multi: Boole
         brain.ruleFor(m).rule?.takeIf { !multi }?.let { Text("Rule: " + brain.ruleText(it), color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
         if (!multi) Box(Modifier.padding(top = 10.dp)) { Pill("★ VIP — always put $name on top", vip, { vip = !vip }) }
 
-        Label("Category")
-        ChipFlow {
-            (sc + st.user.categories.filter { it !in sc }).forEach { c ->
-                Pill((if (c in sc && category != c) "✦ " else "") + c, category == c, { category = if (category == c) "" else c })
-            }
-            Pill("New category", false, { newCat = "" }, Icons.Outlined.Add)
-        }
-        newCat?.let { nc ->
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(nc, { newCat = it }, Modifier.weight(1f), label = { Text("Category name") }, singleLine = true)
-                Button(onClick = { if (nc.isNotBlank()) { vm.addCategory(nc); category = nc.trim(); newCat = null } }) { Text("Add") }
-            }
-        }
+        Label("Categories")
+        TagPicker("category", "", categories, st.user.categories, sc, { categories = it }, vm::addCategory)
 
         Label("Labels")
-        ChipFlow {
-            if (labels.isEmpty()) Text("No labels yet", color = p.muted, fontSize = 13.sp)
-            labels.forEach { l -> Pill("#$l  ✕", true, { labels = labels - l }) }
-        }
-        val addOrCreate = {
-            val t = query.trim()
-            if (t.isNotEmpty()) {
-                val existing = st.user.labels.firstOrNull { it.equals(t, true) }
-                if (existing == null) vm.addLabel(t)
-                val v = existing ?: t
-                if (v !in labels) labels = labels + v
-                query = ""
-            }
-        }
-        OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
-            label = { Text("Find or create a label") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { addOrCreate() }),
-        )
-        Column(Modifier.padding(top = 8.dp)) {
-            if (query.isNotBlank()) {
-                ChipFlow {
-                    st.user.labels.filter { it.contains(query.trim(), true) && it !in labels }.forEach { l -> Pill("#$l", false, { labels = labels + l; query = "" }) }
-                    if (st.user.labels.none { it.equals(query.trim(), true) }) Pill("Create “${query.trim()}”", false, addOrCreate, Icons.Outlined.Add)
-                }
-            } else {
-                if (sl.isNotEmpty()) {
-                    Text("✦ Suggested from how you labelled similar messages", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
-                    ChipFlow { sl.forEach { l -> Pill("✦ #$l", false, { labels = labels + l }) } }
-                }
-                Text("All labels", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-                ChipFlow { st.user.labels.filter { it !in labels && it !in sl }.forEach { l -> Pill("#$l", false, { labels = labels + l }) } }
-            }
-        }
+        TagPicker("label", "#", labels, st.user.labels, sl, { labels = it }, vm::addLabel)
         if (!multi) {
             CheckRow("Always do this for messages from $name (creates a rule)", makeRule) { makeRule = it }
             if (others > 0) CheckRow("Also apply to the other $others messages from ${m.from}", alsoSender) { alsoSender = it }
+        }
+    }
+}
+
+/**
+ * Choose any number of categories or labels: chosen ones as removable chips, a box to find or create one,
+ * learning suggestions, and the full list. Categories and labels work exactly the same way.
+ */
+@Composable
+private fun TagPicker(
+    noun: String, prefix: String, chosen: List<String>, all: List<String>, suggested: List<String>,
+    onChange: (List<String>) -> Unit, create: (String) -> Unit,
+) {
+    val p = LocalPalette.current
+    var query by remember { mutableStateOf("") }
+    ChipFlow {
+        if (chosen.isEmpty()) Text("No ${noun.replace("y", "ie")}s yet", color = p.muted, fontSize = 13.sp)
+        chosen.forEach { v -> Pill("$prefix$v  ✕", true, { onChange(chosen - v) }) }
+    }
+    val addOrCreate = {
+        val t = query.trim()
+        if (t.isNotEmpty()) {
+            val existing = all.firstOrNull { it.equals(t, true) }
+            if (existing == null) create(t)
+            val v = existing ?: t
+            if (v !in chosen) onChange(chosen + v)
+            query = ""
+        }
+    }
+    OutlinedTextField(
+        query, { query = it }, Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
+        label = { Text("Find or create a $noun") },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { addOrCreate() }),
+    )
+    Column(Modifier.padding(top = 8.dp)) {
+        if (query.isNotBlank()) {
+            ChipFlow {
+                all.filter { it.contains(query.trim(), true) && it !in chosen }.forEach { v -> Pill("$prefix$v", false, { onChange(chosen + v); query = "" }) }
+                if (all.none { it.equals(query.trim(), true) }) Pill("Create “${query.trim()}”", false, addOrCreate, Icons.Outlined.Add)
+            }
+        } else {
+            if (suggested.isNotEmpty()) {
+                Text("✦ Suggested from how you sorted similar messages", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+                ChipFlow { suggested.forEach { v -> Pill("✦ $prefix$v", false, { onChange(chosen + v) }) } }
+            }
+            Text("All ${noun.replace("y", "ie")}s", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+            ChipFlow { all.filter { it !in chosen && it !in suggested }.forEach { v -> Pill("$prefix$v", false, { onChange(chosen + v) }) } }
         }
     }
 }

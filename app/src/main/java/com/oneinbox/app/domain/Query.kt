@@ -82,11 +82,11 @@ data class Filter(
 
     fun matches(m: Message, brain: Brain, now: Long): Boolean {
         val r = if (includeAuto) brain.rating(m) else m.rating
-        val cat = if (includeAuto) brain.category(m) else m.category
+        val cats = if (includeAuto) brain.categories(m) else m.categories
         val labs = if (includeAuto) brain.labels(m) else m.labels
         if (apps.isNotEmpty() && m.appId !in apps) return false
         if (ratings.isNotEmpty() && (r?.key ?: "none") !in ratings) return false
-        if (categories.isNotEmpty() && cat !in categories) return false
+        if (categories.isNotEmpty() && cats.none { it in categories }) return false
         if (labels.isNotEmpty() && labs.none { it in labels }) return false
         if (groups.isNotEmpty() && m.group !in groups) return false
         if (senders.isNotEmpty() && brain.canon(m.from) !in senders) return false
@@ -130,8 +130,8 @@ object QueryParser {
         fun matches(m: Message, brain: Brain): Boolean {
             val hay = listOf(
                 m.from, brain.canon(m.from), m.fromAddress, m.group, m.subject, m.body,
-                Apps.get(m.appId).name, brain.category(m),
-            ).plus(brain.labels(m)).joinToString(" ").lowercase()
+                Apps.get(m.appId).name,
+            ).plus(brain.categories(m)).plus(brain.labels(m)).joinToString(" ").lowercase()
             if (!words.all { hay.contains(it) }) return false
             val r = brain.rating(m)
             return keys.all { (k, v) ->
@@ -139,7 +139,7 @@ object QueryParser {
                     "from" -> (brain.canon(m.from) + " " + m.from + " " + m.fromAddress).lowercase().contains(v)
                     "app" -> Apps.get(m.appId).name.lowercase().contains(v) || m.appId.contains(v)
                     "label" -> brain.labels(m).any { it.lowercase().contains(v) }
-                    "cat", "category" -> brain.category(m).lowercase().contains(v)
+                    "cat", "category" -> brain.categories(m).any { it.lowercase().contains(v) }
                     "rate", "rating" -> (r?.label ?: "none").lowercase().startsWith(v)
                     "group" -> m.group.lowercase().contains(v)
                     "subject" -> m.subject.lowercase().contains(v)

@@ -125,21 +125,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             SwipeAction.UNREAD -> markUnread(ids)
             SwipeAction.SNOOZE -> sheet = Sheet.SnoozeFor(ids)
             SwipeAction.RATE -> sheet = Sheet.Rate(listOf(id), false)
-            SwipeAction.IMPORTANT -> withUndo(ids, "Rated Important") { repo.rate(ids, Rating.IMPORTANT, "", emptyList(), multi = true) }
-            SwipeAction.SPAM -> withUndo(ids, "Moved to spam") { repo.rate(ids, Rating.SPAM, "", emptyList(), multi = true) }
+            SwipeAction.IMPORTANT -> withUndo(ids, "Rated Important") { repo.rate(ids, Rating.IMPORTANT, emptyList(), emptyList(), multi = true) }
+            SwipeAction.SPAM -> withUndo(ids, "Moved to spam") { repo.rate(ids, Rating.SPAM, emptyList(), emptyList(), multi = true) }
         }
     }
+
+    private fun sentIds(ids: Collection<String>) = state.value.sent.map { it.id }.toSet().let { s -> ids.filter { it in s } }
 
     fun snooze(ids: List<String>, at: Long) {
         if (at <= now) { say("Pick a time in the future"); return }
         sheet = null; selection = null
         if (screen is Screen.Reply && (screen as Screen.Reply).id in ids) back()
-        withUndo(ids, "Snoozed until ${Snooze.describe(at, now)}") { repo.snooze(ids, at); c.jobs.scheduleTick() }
+        val sent = sentIds(ids); val msgs = ids - sent.toSet()
+        viewModelScope.launch {
+            val beforeM = repo.snapshot(msgs); val beforeS = repo.sentItems(sent)
+            if (msgs.isNotEmpty()) repo.snooze(msgs, at)
+            if (sent.isNotEmpty()) repo.snoozeSent(sent, at)
+            c.jobs.scheduleTick()
+            say(if (sent.isNotEmpty() && msgs.isEmpty()) "Follow-up moved to ${Snooze.describe(at, now)}" else "Snoozed until ${Snooze.describe(at, now)}") {
+                repo.restore(beforeM); repo.restoreSent(beforeS)
+            }
+        }
     }
 
-    fun rate(ids: List<String>, multi: Boolean, rating: Rating?, category: String, labels: List<String>, alsoSender: Boolean, makeRule: Boolean, vip: Boolean?) =
+    /** Done / unread for "Waiting on others" items (they were answered / still waiting). */
+    fun sentDone(ids: List<String>, done: Boolean) = viewModelScope.launch {
+        val before = repo.sentItems(ids)
+        repo.setSentStates(ids, if (done) SentState.ANSWERED else SentState.OPEN)
+        say(if (done) (if (ids.size > 1) "${ids.size} marked answered" else "Marked answered") else "Waiting again") { repo.restoreSent(before) }
+    }
+
+    fun swipeSent(action: SwipeAction, id: String) {
+        when (action) {
+            SwipeAction.SNOOZE -> sheet = Sheet.SnoozeFor(listOf(id))
+            SwipeAction.UNREAD -> sentDone(listOf(id), false)
+            SwipeAction.DONE, SwipeAction.SPAM -> sentDone(listOf(id), true)
+            SwipeAction.IMPORTANT, SwipeAction.RATE -> sheet = Sheet.FollowUp(id)
+        }
+    }
+
+    fun toggleSelect(id: String) { val s = selection ?: emptySet(); selection = if (id in s) s - id else s + id }
+
+    fun rate(ids: List<String>, multi: Boolean, rating: Rating?, categories: List<String>, labels: List<String>, alsoSender: Boolean, makeRule: Boolean, vip: Boolean?) =
         viewModelScope.launch {
-            repo.rate(ids, rating, category, labels, multi, alsoSender, makeRule, vip)
+            repo.rate(ids, rating, categories, labels, multi, alsoSender, makeRule, vip)
             sheet = null; selection = null
             say(if (makeRule) "Saved and rule created" else "Saved — the app learns from this")
         }
@@ -174,12 +203,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun bulk(action: String) {
         val picked = selection ?: return
         if (picked.isEmpty()) { say("Tap messages to select them first"); return }
-        val ids = picked.flatMap { actionIds(it) }.distinct()
+        val sent = sentIds(picked)
+        val ids = (picked - sent.toSet()).flatMap { actionIds(it) }.distinct()
         when (action) {
-            "done" -> { markDone(ids); selection = null }
-            "unread" -> { markUnread(ids); selection = null }
-            "snooze" -> sheet = Sheet.SnoozeFor(ids)
-            "rate" -> sheet = Sheet.Rate(ids, true)
+            "done" -> { if (ids.isNotEmpty()) markDone(ids); if (sent.isNotEmpty()) sentDone(sent, true); selection = null }
+            "unread" -> { if (ids.isNotEmpty()) markUnread(ids); if (sent.isNotEmpty()) sentDone(sent, false); selection = null }
+            "snooze" -> sheet = Sheet.SnoozeFor(ids + sent)
+            "rate" -> if (ids.isEmpty()) say("Rating is for messages — “Waiting on others” items can be marked done or snoozed")
+                else sheet = Sheet.Rate(ids, true)
         }
     }
 

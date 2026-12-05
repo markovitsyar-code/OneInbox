@@ -223,15 +223,15 @@ fun Tags(m: com.oneinbox.app.domain.Message, brain: Brain, hideRating: Boolean =
     val now = System.currentTimeMillis()
     val r = brain.rating(m)
     val src = brain.ratingSource(m)
-    val cat = brain.category(m)
+    val cats = brain.categories(m)
     val labels = brain.labels(m)
-    val any = m.back || m.isSnoozed(now) || (r != null && !hideRating) || cat.isNotBlank() || labels.isNotEmpty() || m.status == Status.REPLIED || m.attachment.isNotBlank()
+    val any = m.back || m.isSnoozed(now) || (r != null && !hideRating) || cats.isNotEmpty() || labels.isNotEmpty() || m.status == Status.REPLIED || m.attachment.isNotBlank()
     if (!any) return
     Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (m.back) Tag("Back from snooze", p.important)
         m.snoozeUntil?.takeIf { it > now }?.let { Tag("until ${Snooze.describe(it, now)}") }
         if (r != null && !hideRating) RatingTag(r, auto = src == RatingSource.AUTO, rule = src == RatingSource.RULE)
-        if (cat.isNotBlank()) Tag(cat)
+        cats.take(2).forEach { Tag(it) }
         labels.take(3).forEach { Tag("#$it") }
         if (m.status == Status.REPLIED) Tag("↩ Replied")
         if (m.attachment.isNotBlank()) Icon(Icons.Outlined.AttachFile, "Has attachment", Modifier.size(14.dp), tint = p.muted)

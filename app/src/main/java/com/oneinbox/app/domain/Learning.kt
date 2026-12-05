@@ -42,7 +42,7 @@ class Learner(initial: Map<String, Signal> = emptyMap()) {
         for ((key, _) in features(m, canonicalFrom)) {
             val s = signals.getOrPut(key) { Signal() }
             m.rating?.let { s.ratings.merge(it.key, 1, Int::plus) }
-            if (m.category.isNotBlank()) s.categories.merge(m.category, 1, Int::plus)
+            m.categories.forEach { s.categories.merge(it, 1, Int::plus) }
             m.labels.forEach { s.labels.merge(it, 1, Int::plus) }
         }
     }
