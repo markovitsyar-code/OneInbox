@@ -1,5 +1,6 @@
 package com.oneinbox.app.cloud
 
+import kotlinx.coroutines.sync.withLock
 import com.oneinbox.app.data.Settings
 import com.oneinbox.app.data.UserData
 import com.oneinbox.app.domain.Learner
@@ -121,15 +122,24 @@ object SyncStamps {
         raw?.let { runCatching { json.decodeFromString<Map<String, Long>>(it) }.getOrNull() }?.toMutableMap() ?: mutableMapOf()
     fun encode(m: Map<String, Long>): String = json.encodeToString(m)
 
+    /** Every read-change-write of the stamps goes through this lock, so a sync run can't erase a change made meanwhile. */
+    val lock = kotlinx.coroutines.sync.Mutex()
+
     /** Records that the user just changed these items. */
-    suspend fun touch(store: SyncStore, keys: Collection<String>, now: Long = System.currentTimeMillis()) {
-        if (keys.isEmpty()) return
+    suspend fun touch(store: SyncStore, keys: Collection<String>, now: Long = System.currentTimeMillis()) = lock.withLock {
+        if (keys.isEmpty()) return@withLock
         val m = decode(store.syncKv(KV))
         keys.forEach { m[it] = now }
         // Keep the list small: changes older than 60 days are of no use to another device.
         val old = now - 60L * 86_400_000L
         m.entries.removeAll { it.value < old && it.key.startsWith("m:") }
         store.putSyncKv(KV, encode(m))
+    }
+
+    /** Saves the stamps of a sync run, keeping any change the user made while it ran. */
+    suspend fun save(store: SyncStore, stamps: MutableMap<String, Long>) = lock.withLock {
+        decode(store.syncKv(KV)).forEach { (k, v) -> if (v > (stamps[k] ?: 0)) stamps[k] = v }
+        store.putSyncKv(KV, encode(stamps))
     }
 }
 
@@ -174,7 +184,7 @@ class CloudSync(
         changed += applyPending(pending, stamps)
         changed += regs.applyAndSave(System.currentTimeMillis(), files.any { it.name.startsWith("oneinbox-") && it.name != myName })
 
-        store.putSyncKv(SyncStamps.KV, SyncStamps.encode(stamps))
+        SyncStamps.save(store, stamps)
         store.putSyncKv("sync.pending", json.encodeToString(pending.filterValues { it.at > now - 14L * 86_400_000L }))
         store.putSyncKv("sync.seen", json.encodeToString(seen))
 
@@ -201,7 +211,14 @@ class CloudSync(
 
         // Messages the other device read from notifications (e.g. WhatsApp on the PC).
         val added = mutableListOf<Message>()
+        // Apps this device reads through a full connection (Outlook, Gmail, Teams…) bring every message complete;
+        // another device's notification copies of them would only come back as duplicates.
+        val fullApps = local.filter { it.source != Source.NOTIFICATION }.map { it.appId }.toSet()
+        // Changes the user made here since this run started win over the other device's older ones.
+        SyncStamps.decode(store.syncKv(SyncStamps.KV)).forEach { (k, v) -> if (v > (stamps[k] ?: 0)) stamps[k] = v }
         for (note in doc.notes) {
+            if (note.appId in fullApps) continue
+            if (stamps.containsKey("m:" + note.key)) continue // handled here before (done, rated…), even if gone since
             if (byKey.containsKey(note.key) || added.any { keyOf(it) == note.key }) continue
             val m = Message(
                 id = "sync_" + sha(note.key).take(24), appId = note.appId, account = "", source = Source.NOTIFICATION,
