@@ -5,7 +5,7 @@ param(
   [Parameter(Mandatory = $true)][string]$AppImage,     # desktop/build/compose/binaries/main/app/OneInbox
   [Parameter(Mandatory = $true)][string]$Helper,       # folder with OneInboxNotify.exe
   [Parameter(Mandatory = $true)][string]$OutFile,
-  [Parameter(Mandatory = $true)][string]$CertPassword
+  [string]$CertPassword = ""
 )
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -28,6 +28,7 @@ Copy-Item (Join-Path $here "Assets") (Join-Path $layout "Assets") -Recurse
 
 & $makeappx pack /o /d $layout /p $OutFile
 if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
+if (-not $CertPassword) { Write-Host "No certificate password: package built but NOT signed"; exit 0 }
 & $signtool sign /fd SHA256 /f (Join-Path $here "oneinbox-msix.pfx") /p $CertPassword $OutFile
 if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
 Write-Host "Built $OutFile"

@@ -60,7 +60,6 @@ jobs:
         env:
           MSIX_CERT_PASSWORD: ${{ secrets.MSIX_CERT_PASSWORD }}
         run: |
-          if (-not $env:MSIX_CERT_PASSWORD) { "Add the repository secret MSIX_CERT_PASSWORD (Settings > Secrets and variables > Actions)." | Tee-Object -Append build.log; exit 1 }
           New-Item -ItemType Directory -Force out | Out-Null
           $v = "1.0.${{ github.run_number }}"
           & desktop/packaging/make-msix.ps1 -Version $v -AppImage desktop/build/compose/binaries/main/app/OneInbox -Helper helper-out `
@@ -68,6 +67,7 @@ jobs:
           Copy-Item desktop/packaging/OneInbox-certificate.cer, desktop/packaging/Install-OneInbox.cmd, desktop/packaging/Install-OneInbox.ps1 out/
           Compress-Archive -Path out/* -DestinationPath "OneInbox-Windows-$v.zip"
           Copy-Item "out/OneInbox-desktop-$v.msix" .
+          if (-not $env:MSIX_CERT_PASSWORD) { "Package OK but unsigned: add the repository secret MSIX_CERT_PASSWORD (Settings > Secrets and variables > Actions)." | Tee-Object -Append build.log; exit 1 }
 
       - name: Publish the release
         uses: softprops/action-gh-release@v2
