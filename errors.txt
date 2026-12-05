@@ -1,0 +1,12 @@
+21:> Task :compileKotlin FAILED
+22:e: file:///D:/a/OneInbox/OneInbox/desktop/src/main/kotlin/com/oneinbox/app/desktop/Connect.kt:478:69 Unresolved reference 'Add'.
+25:FAILURE: Build failed with an exception.
+27:* What went wrong:
+30:   > Compilation error. See log for more details
+37:* Exception is:
+38:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':compileKotlin'.
+47:	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+70:Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+171:	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+194:Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilation error. See log for more details
+195:	at org.jetbrains.kotlin.gradle.tasks.TasksUtilsKt.throwExceptionIfCompilationFailed(tasksUtils.kt:21)
