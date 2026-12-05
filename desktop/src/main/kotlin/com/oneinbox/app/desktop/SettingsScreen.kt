@@ -172,11 +172,6 @@ fun SettingsScreen(vm: DesktopVm, st: InboxState) {
             Segmented(listOf(0 to "Off", 1 to "1 day", 3 to "3 days", 7 to "7 days"), s.followUpDays) { d -> vm.updateSettings { it.copy(followUpDays = d) } }
             Label("Week starts on")
             Segmented(listOf(7 to "Sunday", 1 to "Monday", 6 to "Saturday"), s.weekStart) { d -> vm.updateSettings { it.copy(weekStart = d) } }
-            Label("Swipe right / left on a message")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChipFlow { SwipeAction.entries.forEach { a -> Pill("→ " + a.label, s.swipeRight == a, { vm.updateSettings { it.copy(swipeRight = a) } }) } }
-            }
-            ChipFlow { SwipeAction.entries.forEach { a -> Pill("← " + a.label, s.swipeLeft == a, { vm.updateSettings { it.copy(swipeLeft = a) } }) } }
             Label("Email signature")
             var sig by remember { mutableStateOf(s.signature) }
             OutlinedTextField(sig, { sig = it; vm.updateSettings { st0 -> st0.copy(signature = it) } }, Modifier.fillMaxWidth(), minLines = 2)
@@ -232,6 +227,9 @@ fun SettingsScreen(vm: DesktopVm, st: InboxState) {
                 OutlinedButton(onClick = { vm.dialog = Dialog.Connect("google") }) { Text("Google app" + if (vm.g.auth.isGoogleConfigured) " ✓" else "") }
                 OutlinedButton(onClick = { vm.dialog = Dialog.Connect("microsoft") }) { Text("Microsoft app" + if (vm.g.auth.isMicrosoftConfigured) " ✓" else "") }
             }
+            Label("Drawing (if the window doesn't redraw properly; restart One Inbox after changing)")
+            var render by remember { mutableStateOf(vm.repo.kv("ui.render") ?: "standard") }
+            Segmented(listOf("standard" to "Standard", "opengl" to "Compatible", "software" to "Safe (slower)"), render) { r -> render = r; vm.repo.putKv("ui.render", r) }
             Text("Your data is in ${vm.g.dir.absolutePath}", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
         }
         Box(Modifier.heightIn(min = 40.dp))

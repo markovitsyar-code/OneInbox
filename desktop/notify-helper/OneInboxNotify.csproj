@@ -12,6 +12,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>OneInboxNotify</AssemblyName>
   </PropertyGroup>
 </Project>

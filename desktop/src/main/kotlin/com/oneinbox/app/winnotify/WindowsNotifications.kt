@@ -37,6 +37,9 @@ class WindowsNotifications(private val repo: Repository, private val scope: Coro
     private val _seenApps = MutableStateFlow<Set<String>>(emptySet())
     val seenApps: StateFlow<Set<String>> = _seenApps
 
+    /** The last error the helper reported (shown in the setup window). */
+    val lastError = MutableStateFlow<String?>(null)
+
     private var job: Job? = null
     private var process: Process? = null
 
@@ -62,6 +65,7 @@ class WindowsNotifications(private val repo: Repository, private val scope: Coro
     suspend fun requestAccess(): String = withContext(Dispatchers.IO) {
         val h = helper ?: return@withContext "Unavailable"
         val out = runOnce(h, "request")
+        lastError.value = out?.get("message")?.jsonPrimitive?.content ?: if (out == null) "no answer from the helper" else null
         (out?.get("access")?.jsonPrimitive?.content ?: "Unknown").also { _access.value = it }
     }
 

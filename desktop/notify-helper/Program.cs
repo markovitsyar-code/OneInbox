@@ -25,10 +25,29 @@ static class Program
             }
             if (mode == "request")
             {
+                // Windows shows its permission prompt only from a UI thread with a message loop:
+                // run the request from a hidden window.
                 var s = listener.GetAccessStatus();
+                string error = null;
                 if (s == UserNotificationListenerAccessStatus.Unspecified)
-                    s = listener.RequestAccessAsync().AsTask().GetAwaiter().GetResult();
-                Out(new Dictionary<string, object> { ["type"] = "status", ["access"] = s.ToString() });
+                {
+                    System.Windows.Forms.Application.EnableVisualStyles();
+                    var form = new System.Windows.Forms.Form
+                    {
+                        ShowInTaskbar = false, Opacity = 0, Width = 1, Height = 1,
+                        StartPosition = System.Windows.Forms.FormStartPosition.Manual, Left = -2000, Top = -2000,
+                    };
+                    form.Shown += async (_, _) =>
+                    {
+                        try { s = await listener.RequestAccessAsync(); }
+                        catch (Exception e) { error = e.Message; }
+                        form.Close();
+                    };
+                    System.Windows.Forms.Application.Run(form);
+                }
+                var o = new Dictionary<string, object> { ["type"] = "status", ["access"] = s.ToString() };
+                if (error != null) o["message"] = error;
+                Out(o);
                 return 0;
             }
 

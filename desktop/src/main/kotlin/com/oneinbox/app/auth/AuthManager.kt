@@ -233,6 +233,11 @@ class AuthManager(private val repo: Repository, private val http: Http, private 
 
 /** Opens a web page in the default browser. */
 object Browser {
+    /** Windows Settings pages (ms-settings:…) must open through Windows, not the web browser. */
+    fun openSettings(uri: String) {
+        runCatching { ProcessBuilder("explorer.exe", uri).start() }.onFailure { open(uri) }
+    }
+
     fun open(url: String) {
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }.onFailure {
             runCatching { Runtime.getRuntime().exec(arrayOf("rundll32", "url.dll,FileProtocolHandler", url)) }

@@ -226,10 +226,18 @@ class CloudSync(
             })
             stamps[SyncStamps.RULES] = doc.rulesAt; n++
         }
+        // Categories, labels, VIPs and linked names are combined from all devices, so nothing made on one device is lost.
         val u = doc.user
-        if (u != null && doc.userAt > (stamps[SyncStamps.USER] ?: 0)) {
-            store.applyUser { it.copy(vips = u.vips, aliases = u.aliases, categories = u.categories, labels = u.labels) }
-            stamps[SyncStamps.USER] = doc.userAt; n++
+        if (u != null) {
+            val mine = store.syncUser()
+            val cats = (mine.categories + u.categories.filter { c -> mine.categories.none { it.equals(c, true) } })
+            val labels = (mine.labels + u.labels.filter { l -> mine.labels.none { it.equals(l, true) } })
+            val vips = mine.vips + u.vips
+            val aliases = u.aliases + mine.aliases
+            if (cats != mine.categories || labels != mine.labels || vips != mine.vips || aliases != mine.aliases) {
+                store.applyUser { it.copy(vips = vips, aliases = aliases, categories = cats, labels = labels) }
+                n++
+            }
         }
         val s = doc.settings
         if (s != null && doc.settingsAt > (stamps[SyncStamps.SETTINGS] ?: 0)) {

@@ -329,11 +329,12 @@ fun WindowsSetupDialog(vm: DesktopVm) {
         }
         Text("New WhatsApp Desktop messages appear in the Windows notification center. One Inbox reads them from there, the same way the phone app reads phone notifications.",
             color = p.text, fontSize = 14.sp, lineHeight = 20.sp)
-        Step(1, "Turn on “Notification access” (also called “Let apps access your notifications”) in Windows Settings, and make sure One Inbox is on in that list.") {
-            OutlinedButton(onClick = { Browser.open("ms-settings:privacy-notifications") }, Modifier.padding(top = 6.dp)) { Text("Open Windows Settings") }
-        }
-        Step(2, "Allow One Inbox when Windows asks “Let One Inbox access your notifications?”") {
+        Step(1, "Click “Ask Windows now” and choose Yes if Windows asks “Let One Inbox access your notifications?”. This also adds One Inbox to the list in step 2.") {
             OutlinedButton(onClick = { scope.launch { wn.requestAccess() } }, Modifier.padding(top = 6.dp)) { Text("Ask Windows now") }
+            wn.lastError.collectAsState().value?.let { Text("Windows said: $it", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+        }
+        Step(2, "If it isn't allowed yet: open Windows Settings › Privacy & security › Notifications (not System › Notifications). Turn on “Notification access” and, in the list below it, One Inbox.") {
+            OutlinedButton(onClick = { Browser.openSettings("ms-settings:privacy-notifications") }, Modifier.padding(top = 6.dp)) { Text("Open Windows Settings") }
         }
         Step(3, "In WhatsApp Desktop: Settings › Notifications › turn on message notifications and “Show previews”. Without previews the notification has no text.")
         Row(Modifier.fillMaxWidth().padding(top = 18.dp).clip(RoundedCornerShape(12.dp)).background(if (ok) p.accent.copy(alpha = 0.14f) else p.surface2).padding(14.dp),
@@ -341,8 +342,8 @@ fun WindowsSetupDialog(vm: DesktopVm) {
             if (ok) Icon(Icons.Outlined.CheckCircle, null, tint = p.accent) else CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             Text(when (access) {
                 "Allowed" -> "All set — new WhatsApp messages will show in One Inbox"
-                "Denied" -> "Not allowed yet: do step 1, then step 2"
-                "Unspecified" -> "Waiting for step 2"
+                "Denied" -> "Not allowed yet: do step 2"
+                "Unspecified" -> "Waiting for step 1"
                 else -> "Checking…"
             }, color = p.text, fontWeight = FontWeight.SemiBold)
         }

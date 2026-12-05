@@ -34,6 +34,11 @@ import java.awt.image.BufferedImage
 
 fun main() {
     val graph = AppGraph()
+    // "Compatible" drawing (Settings › Advanced) for PCs where the window doesn't redraw properly.
+    when (graph.repo.kv("ui.render")) {
+        "opengl" -> System.setProperty("skiko.renderApi", "OPENGL")
+        "software" -> System.setProperty("skiko.renderApi", "SOFTWARE")
+    }
     graph.start()
     Runtime.getRuntime().addShutdownHook(Thread { graph.stop() })
     application {
@@ -48,11 +53,15 @@ fun main() {
             Separator()
             Item("Quit") { graph.stop(); exitApplication() }
         }
+        // Never larger than the screen (title bar and corners must stay reachable). First start: maximized.
+        val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
         val saved = graph.repo.kv("ui.window")?.split(',')?.mapNotNull { it.toFloatOrNull() }
+        val w = (if (saved?.size == 2) saved[0] else 1320f).coerceIn(900f, screen.width * 0.95f)
+        val h = (if (saved?.size == 2) saved[1] else 860f).coerceIn(600f, screen.height * 0.95f)
         val state = rememberWindowState(
-            size = if (saved?.size == 2) DpSize(saved[0].dp, saved[1].dp) else DpSize(1320.dp, 860.dp),
+            size = DpSize(w.dp, h.dp),
             position = WindowPosition.Aligned(androidx.compose.ui.Alignment.Center),
-            placement = if (graph.repo.kv("ui.max") == "1") WindowPlacement.Maximized else WindowPlacement.Floating,
+            placement = if (graph.repo.kv("ui.max") != "0") WindowPlacement.Maximized else WindowPlacement.Floating,
         )
         // Closing the window keeps One Inbox running in the notification area (new messages, reminders, sync).
         Window(
@@ -76,7 +85,16 @@ fun main() {
                 }
             },
         ) {
-            window.minimumSize = java.awt.Dimension(900, 600)
+            LaunchedEffect(Unit) {
+                window.minimumSize = java.awt.Dimension(minOf(900, screen.width), minOf(600, screen.height))
+                // Redraw fully when the window comes back to the front or from the taskbar.
+                val redraw = { window.contentPane.revalidate(); window.contentPane.repaint() }
+                window.addWindowListener(object : java.awt.event.WindowAdapter() {
+                    override fun windowActivated(e: java.awt.event.WindowEvent?) = redraw()
+                    override fun windowDeiconified(e: java.awt.event.WindowEvent?) = redraw()
+                })
+                window.addWindowStateListener { redraw() }
+            }
             App(vm)
         }
     }

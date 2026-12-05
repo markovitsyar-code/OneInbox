@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -66,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -133,7 +135,7 @@ fun HomeScreen(vm: DesktopVm, st: InboxState) {
 private fun TopBar(vm: DesktopVm, st: InboxState, n: Int, imp: Int) {
     val p = LocalPalette.current
     val syncing by vm.g.syncing.collectAsState()
-    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(220.dp)) {
             Text("One Inbox", color = p.text, style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
             Text(if (n == 0) "All caught up" else "$n waiting · $imp important", color = p.muted, fontSize = 12.sp)
@@ -414,7 +416,7 @@ private fun ColumnScope.SectionBody(vm: DesktopVm, st: InboxState, dto: SectionD
                         ContextMenuItem("Select") { vm.selectingSection = dto.id; vm.selection = setOf(m.id) },
                     )
                 }) {
-                    MessageRow(
+                    HoverActions(vm, row.ids, m, selecting) { MessageRow(
                         row = row, index = i, brain = st.brain, theme = st.settings.theme, compact = st.settings.compact,
                         groupedByRating = st.settings.groupByRating, swipeRight = st.settings.swipeRight, swipeLeft = st.settings.swipeLeft,
                         selecting = selecting, selected = selecting && row.ids.any { it in selection.orEmpty() }, highlighted = vm.openId in row.ids,
@@ -425,7 +427,7 @@ private fun ColumnScope.SectionBody(vm: DesktopVm, st: InboxState, dto: SectionD
                         onLongPress = { vm.dialog = Dialog.Rate(listOf(m.id), false) },
                         onSwipe = { a -> vm.swipe(m.id, a) },
                         onRsvp = { r -> com.oneinbox.app.domain.RsvpResponse.of(r)?.let { vm.rsvp(m.id, it) } },
-                    )
+                    ) }
                 }
             }
         }
@@ -467,3 +469,26 @@ private fun SentRow(vm: DesktopVm, item: com.oneinbox.app.domain.SentItem, selec
     }
 }
 
+
+/** On a PC there's no swiping: pointing at a message shows its quick actions on the right. */
+@Composable
+private fun HoverActions(vm: DesktopVm, ids: List<String>, m: com.oneinbox.app.domain.Message, selecting: Boolean, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Box(Modifier.fillMaxWidth().hoverable(hover)) {
+        content()
+        if (hovered && !selecting) {
+            Row(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).shadow(6.dp, RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(10.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                ActionIcon("Done", Icons.Outlined.DoneAll) { vm.done(listOf(m.id)) }
+                ActionIcon("Snooze", Icons.Outlined.Schedule) { vm.dialog = Dialog.Snooze(listOf(m.id)) }
+                if (m.status == Status.WAITING) ActionIcon("Mark read", Icons.Outlined.Drafts) { vm.done(ids, expand = false) }
+                else ActionIcon("Mark unread", Icons.Outlined.MarkEmailUnread) { vm.unread(ids) }
+                ActionIcon("Important", Icons.Outlined.PriorityHigh) { vm.quickRate(ids, Rating.IMPORTANT) }
+                ActionIcon("Rate, categorize & label", Icons.Outlined.Label) { vm.dialog = Dialog.Rate(listOf(m.id), false) }
+            }
+        }
+    }
+}
