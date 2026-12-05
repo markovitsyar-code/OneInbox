@@ -10,11 +10,22 @@ using Windows.UI.Notifications.Management;
 
 static class Program
 {
+    // This is a windowless program: Console.OutputEncoding can't be set without a console (it throws),
+    // so write UTF-8 straight to the standard output that One Inbox reads.
+    static readonly StreamWriter stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+    static readonly string logFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OneInbox", "notify-helper.log");
+
+    static void Log(string text)
+    {
+        try { Directory.CreateDirectory(Path.GetDirectoryName(logFile)); File.AppendAllText(logFile, DateTime.Now.ToString("s") + " " + text + Environment.NewLine); } catch { }
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
-        Console.OutputEncoding = new UTF8Encoding(false);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { Log("crash: " + e.ExceptionObject); try { Out(new Dictionary<string, object> { ["type"] = "error", ["message"] = e.ExceptionObject.ToString() }); } catch { } };
         var mode = args.Length > 0 ? args[0] : "listen";
+        Log("start " + mode);
         try
         {
             var listener = UserNotificationListener.Current;
@@ -102,14 +113,16 @@ static class Program
         }
         catch (Exception e)
         {
-            Out(new Dictionary<string, object> { ["type"] = "error", ["message"] = e.Message });
+            Log("error: " + e);
+            Out(new Dictionary<string, object> { ["type"] = "error", ["message"] = e.GetType().Name + ": " + e.Message });
             return 1;
         }
     }
 
     static void Out(Dictionary<string, object> o)
     {
-        Console.WriteLine(JsonSerializer.Serialize(o));
-        Console.Out.Flush();
+        var line = JsonSerializer.Serialize(o);
+        stdout.WriteLine(line);
+        if (!line.Contains("\"note\"")) Log("out " + line);
     }
 }

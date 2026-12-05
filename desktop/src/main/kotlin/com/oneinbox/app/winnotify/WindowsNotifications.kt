@@ -58,6 +58,7 @@ class WindowsNotifications(private val repo: Repository, private val scope: Coro
     suspend fun refreshStatus(): String = withContext(Dispatchers.IO) {
         val h = helper ?: return@withContext "Unavailable".also { _access.value = it }
         val out = runOnce(h, "status")
+        if (out?.get("access") == null) lastError.value = out?.get("message")?.jsonPrimitive?.content
         (out?.get("access")?.jsonPrimitive?.content ?: "Unknown").also { _access.value = it }
     }
 
@@ -69,12 +70,18 @@ class WindowsNotifications(private val repo: Repository, private val scope: Coro
         (out?.get("access")?.jsonPrimitive?.content ?: "Unknown").also { _access.value = it }
     }
 
-    private fun runOnce(h: File, mode: String): JsonObject? = runCatching {
+    private fun runOnce(h: File, mode: String): JsonObject? = try {
         val p = ProcessBuilder(h.absolutePath, mode).redirectErrorStream(true).start()
-        val line = p.inputStream.bufferedReader(Charsets.UTF_8).readLine()
-        p.waitFor()
-        line?.let { Http.json.parseToJsonElement(it).jsonObject }
-    }.getOrNull()
+        val out = p.inputStream.bufferedReader(Charsets.UTF_8).readText()
+        val code = p.waitFor()
+        val line = out.lines().lastOrNull { it.trim().startsWith("{") }
+        line?.let { runCatching { Http.json.parseToJsonElement(it).jsonObject }.getOrNull() }
+            ?: kotlinx.serialization.json.buildJsonObject {
+                put("message", kotlinx.serialization.json.JsonPrimitive("helper ended (code $code) ${out.take(300)}".trim()))
+            }
+    } catch (e: Exception) {
+        kotlinx.serialization.json.buildJsonObject { put("message", kotlinx.serialization.json.JsonPrimitive("couldn't start the helper: ${e.message}")) }
+    }
 
     fun start() {
         if (job?.isActive == true) return
