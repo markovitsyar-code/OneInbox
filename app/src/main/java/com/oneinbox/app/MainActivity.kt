@@ -129,6 +129,13 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         vm.c.jobs.syncNow()
+        com.oneinbox.app.data.PhoneCloud.foreground = true
+        vm.c.cloudNow()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        com.oneinbox.app.data.PhoneCloud.foreground = false
     }
 
     override fun onStart() {

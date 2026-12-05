@@ -85,12 +85,13 @@ class AppGraph {
         repo.onChanged = { cloudSoon() }
         _cloud.value = CloudStatus(cloudOn(), repo.kv("sync.lastRun")?.toLongOrNull() ?: 0)
         windowsNotifications.start()
+        scope.launch { runCatching { com.oneinbox.app.cloud.ListRecovery.dailyBackup(repo) } }
         // Full sync every 3 minutes; snoozes, reminders and the outbox every 30 seconds.
         scope.launch { while (isActive) { syncNow(); delay(3 * 60_000L) } }
         scope.launch { while (isActive) { delay(30_000L); runCatching { sync.housekeeping() } } }
-        // Google Drive: a few seconds after a change, and every 2 minutes for the other devices' changes.
-        scope.launch { cloudKick.debounce(4_000).collect { cloudNow() } }
-        scope.launch { while (isActive) { delay(2 * 60_000L); cloudNow() } }
+        // Google Drive: 3 seconds after a change, and every 30 seconds for the other devices' changes.
+        scope.launch { cloudKick.debounce(3_000).collect { cloudNow() } }
+        scope.launch { while (isActive) { delay(30_000L); cloudNow() } }
     }
 
     suspend fun syncNow(): SyncEngine.Report? {

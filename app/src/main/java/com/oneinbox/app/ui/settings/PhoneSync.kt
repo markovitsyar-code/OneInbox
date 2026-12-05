@@ -75,6 +75,12 @@ fun PhoneSyncSettings(vm: MainViewModel) {
     }
 
     Column(Modifier.padding(vertical = 6.dp)) {
+        TextButton(onClick = {
+            scope.launch {
+                val (c, l) = com.oneinbox.app.cloud.ListRecovery.recover(vm.c.repo)
+                vm.say(if (c + l == 0) "Nothing missing to restore" else "Restored $c categories and $l labels")
+            }
+        }) { Text("Restore categories & labels") }
         if (!st.on) {
             Text("See the same done, snoozed, rated and labeled messages — and WhatsApp messages — here and in One Inbox for Windows. " +
                 "Uses a hidden One Inbox space in your Google Drive, encrypted with a passphrase.", color = p.muted, fontSize = 13.sp)

@@ -31,6 +31,11 @@ class PhoneCloud(private val context: Context, private val repo: Repository, pri
     data class Status(val on: Boolean, val account: String = "", val lastRun: Long = 0, val devices: List<String> = emptyList(),
                       val error: String? = null, val running: Boolean = false)
 
+    companion object {
+        /** True while One Inbox is on screen (sync checks more often). */
+        @Volatile var foreground = false
+    }
+
     private val _status = MutableStateFlow(Status(false))
     val status: StateFlow<Status> = _status
     private val mutex = Mutex()

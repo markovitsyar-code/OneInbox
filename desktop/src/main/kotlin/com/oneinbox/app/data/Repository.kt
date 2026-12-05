@@ -54,7 +54,7 @@ class SettingsStore(private val file: DbFile, private val onUserChange: (String)
 class Repository(private val file: DbFile, private val scope: CoroutineScope) : SyncStore {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    val store = SettingsStore(file) { key -> touch(listOf(key)) }
+    val store = SettingsStore(file) { key -> touch(listOf(key)); onChanged() }
 
     var connectors: Map<Source, Connector> = emptyMap()
     var onChanged: () -> Unit = {}

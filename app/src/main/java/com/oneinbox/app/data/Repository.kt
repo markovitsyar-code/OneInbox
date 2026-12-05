@@ -53,7 +53,7 @@ class Repository(
 
     init {
         // Changes to settings and the user's lists are stamped for Google Drive sync.
-        store.onUserChange = { key -> touch(listOf(key)) }
+        store.onUserChange = { key -> touch(listOf(key)); onChanged() }
         scope.launch {
             learner = loadLearner()
             learnerVersion.value++

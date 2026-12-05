@@ -344,7 +344,8 @@ fun WindowsSetupDialog(vm: DesktopVm) {
                 "Allowed" -> "All set — new WhatsApp messages will show in One Inbox"
                 "Denied" -> "Not allowed yet: do step 2"
                 "Unspecified" -> "Waiting for step 1"
-                else -> "Checking…"
+                "Unavailable" -> "The notification reader wasn't found — reinstall One Inbox from its package"
+                else -> "Checking… ($access)"
             }, color = p.text, fontWeight = FontWeight.SemiBold)
         }
     }

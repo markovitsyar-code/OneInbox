@@ -15,6 +15,8 @@ import com.oneinbox.app.domain.sameMessage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
 import java.security.MessageDigest
 
 /*
@@ -76,7 +78,12 @@ import java.security.MessageDigest
     val settings: SyncedSettings? = null,
     val settingsAt: Long = 0,
     val learner: Map<String, SyncedSignal> = emptyMap(),
+    /** Version 2: categories, labels, VIPs, linked names, rules and shared settings, one entry each (see [Registers]). */
+    val regs: Map<String, Reg> = emptyMap(),
 )
+
+/** One synced value: [v] null = deliberately removed. The newest change ([at], then device id [d]) wins on every device. */
+@Serializable data class Reg(val v: String? = null, val at: Long, val d: String)
 
 /** What each app's storage must offer for sync. */
 interface SyncStore {
@@ -140,7 +147,13 @@ class CloudSync(
         if (passphrase.length < 6) return Result(false, emptyList(), "Set a sync passphrase first")
         val device = store.syncKv("sync.device") ?: java.util.UUID.randomUUID().toString().also { store.putSyncKv("sync.device", it) }
         val myName = "oneinbox-$device.json"
+        if (store.syncKv("sync.version") != "2") {
+            // Sync format changed: read every device's file again.
+            store.putSyncKv("sync.seen", "{}"); store.putSyncKv("sync.lastHash", ""); store.putSyncKv("sync.version", "2")
+        }
         val files = drive.list()
+        val regs = Registers(store, device, json)
+        regs.detectLocal(now)
         val seen = decodeMap(store.syncKv("sync.seen"))
         val stamps = SyncStamps.decode(store.syncKv(SyncStamps.KV))
         val pending = decodePending(store.syncKv("sync.pending"))
@@ -155,16 +168,18 @@ class CloudSync(
             devices += doc.deviceName
             if (seen[f.id] == f.modified) continue
             changed += merge(doc, stamps, pending, now)
+            regs.mergeRemote(doc.regs)
             seen[f.id] = f.modified
         }
         changed += applyPending(pending, stamps)
+        changed += regs.applyAndSave(System.currentTimeMillis(), files.any { it.name.startsWith("oneinbox-") && it.name != myName })
 
         store.putSyncKv(SyncStamps.KV, SyncStamps.encode(stamps))
         store.putSyncKv("sync.pending", json.encodeToString(pending.filterValues { it.at > now - 14L * 86_400_000L }))
         store.putSyncKv("sync.seen", json.encodeToString(seen))
 
         // Upload this device's own file when something changed since the last upload.
-        val mine = buildDoc(device, stamps, now)
+        val mine = buildDoc(device, stamps, now).copy(regs = regs.table)
         val body = json.encodeToString(mine.copy(at = 0))
         val hash = sha(body)
         if (store.syncKv("sync.lastHash") != hash || files.none { it.name == myName }) {
@@ -220,34 +235,6 @@ class CloudSync(
             }
         if (sent.isNotEmpty()) { store.applySent(sent); n += sent.size }
 
-        if (doc.rulesAt > (stamps[SyncStamps.RULES] ?: 0)) {
-            store.applyRules(doc.rules.map { r ->
-                Rule(r.id, RuleField.of(r.field), r.value, Rating.of(r.rating), r.category, r.label, r.vip, r.enabled)
-            })
-            stamps[SyncStamps.RULES] = doc.rulesAt; n++
-        }
-        // Categories, labels, VIPs and linked names are combined from all devices, so nothing made on one device is lost.
-        val u = doc.user
-        if (u != null) {
-            val mine = store.syncUser()
-            val cats = (mine.categories + u.categories.filter { c -> mine.categories.none { it.equals(c, true) } })
-            val labels = (mine.labels + u.labels.filter { l -> mine.labels.none { it.equals(l, true) } })
-            val vips = mine.vips + u.vips
-            val aliases = u.aliases + mine.aliases
-            if (cats != mine.categories || labels != mine.labels || vips != mine.vips || aliases != mine.aliases) {
-                store.applyUser { it.copy(vips = vips, aliases = aliases, categories = cats, labels = labels) }
-                n++
-            }
-        }
-        val s = doc.settings
-        if (s != null && doc.settingsAt > (stamps[SyncStamps.SETTINGS] ?: 0)) {
-            store.applySettings {
-                it.copy(signature = s.signature, autoRate = s.autoRate, confidence = s.confidence,
-                    keepUnreadUntilReply = s.keepUnreadUntilReply, hideSpam = s.hideSpam, groupConversations = s.groupConversations,
-                    recentDays = s.recentDays, followUpDays = s.followUpDays, weekStart = s.weekStart, myNames = s.myNames)
-            }
-            stamps[SyncStamps.SETTINGS] = doc.settingsAt; n++
-        }
         if (doc.learner.isNotEmpty()) {
             store.mergeLearner(doc.learner.mapValues { (_, v) ->
                 Learner.Signal(v.r.toMutableMap(), v.c.toMutableMap(), v.l.toMutableMap())
@@ -287,16 +274,8 @@ class CloudSync(
             SyncedSent(it.id, it.appId, it.account, it.to, it.subject, it.ts, it.due, it.state.name, it.nudges, it.replyToId,
                 stamps[SyncStamps.sent(it.id)] ?: it.ts)
         }
-        val rules = store.syncRules().map { SyncedRule(it.id, it.field.key, it.value, it.rating?.key, it.category, it.label, it.vip, it.enabled) }
-        val u = store.syncUser()
-        val st = store.syncSettings()
         return SyncDoc(
             device = device, deviceName = deviceName, at = now, states = states, notes = notes, sent = sent,
-            rules = rules, rulesAt = stamps[SyncStamps.RULES] ?: 0,
-            user = SyncedUser(u.vips, u.aliases, u.categories, u.labels), userAt = stamps[SyncStamps.USER] ?: 0,
-            settings = SyncedSettings(st.signature, st.autoRate, st.confidence, st.keepUnreadUntilReply, st.hideSpam,
-                st.groupConversations, st.recentDays, st.followUpDays, st.weekStart, st.myNames),
-            settingsAt = stamps[SyncStamps.SETTINGS] ?: 0,
             learner = store.syncLearner().mapValues { (_, s) -> SyncedSignal(s.ratings.toMap(), s.categories.toMap(), s.labels.toMap()) },
         )
     }
@@ -332,4 +311,187 @@ class CloudSync(
             return out
         }
     }
+}
+
+/**
+ * Categories, labels, VIPs, linked names, rules and shared settings, kept as one entry ("register") per item.
+ *
+ * - An item added on any device is added everywhere; an item deliberately removed is removed everywhere
+ *   (the removal is stored as an entry with no value). An item that is merely missing — e.g. on a fresh
+ *   install — removes nothing.
+ * - When two devices change the same item, the newest change wins.
+ * - A device whose lists are still the factory defaults when it joins takes the other devices' lists.
+ * - A device that already has lists when it joins adds them as "oldest" entries, so they're kept unless
+ *   another device deliberately removed them.
+ *
+ * Local changes are found by comparing the current state with the state after the previous sync ("base"),
+ * so every way of changing a list (any screen, either app) is picked up.
+ */
+class Registers(private val store: SyncStore, private val device: String, private val json: kotlinx.serialization.json.Json) {
+    var table: MutableMap<String, Reg> = mutableMapOf(); private set
+    private var base: MutableMap<String, String> = mutableMapOf()
+    private var adopt = false
+    private var remoteSeen = false
+    private var changed = false
+
+    suspend fun detectLocal(now: Long) {
+        table = store.syncKv("sync.regs")?.let { runCatching { json.decodeFromString<Map<String, Reg>>(it) }.getOrNull() }?.toMutableMap() ?: mutableMapOf()
+        val stored = store.syncKv("sync.base")?.let { runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrNull() }
+        adopt = store.syncKv("sync.adopt") == "1"
+        val current = current()
+        if (stored == null) {
+            // First sync with this format on this device.
+            base = current.toMutableMap()
+            if (isFactory()) { adopt = true; store.putSyncKv("sync.adopt", "1") }
+            else { current.forEach { (k, v) -> table[k] = Reg(v, 1, device) }; changed = true }
+            return
+        }
+        base = stored.toMutableMap()
+        diffInto(current, now)
+    }
+
+    private fun diffInto(current: Map<String, String>, now: Long) {
+        for ((k, v) in current) if (base[k] != v) { table[k] = Reg(v, now, device); base[k] = v; changed = true }
+        for (k in base.keys.toList()) if (k !in current) { table[k] = Reg(null, now, device); base.remove(k); changed = true }
+    }
+
+    fun mergeRemote(remote: Map<String, Reg>) {
+        if (remote.isNotEmpty()) remoteSeen = true
+        for ((k, r) in remote) {
+            val l = table[k]
+            if (l == null || r.at > l.at || (r.at == l.at && r.d > l.d)) { table[k] = r; changed = true }
+        }
+    }
+
+    /** Writes the winning values into this device's lists and settings; returns how many groups changed. */
+    suspend fun applyAndSave(now: Long, othersExist: Boolean): Int {
+        // Changes the user made while the other devices' files were downloading.
+        if (!adopt) diffInto(current(), now)
+        if (adopt) {
+            if (remoteSeen) { adopt = false; store.putSyncKv("sync.adopt", "0") }
+            else if (othersExist) {
+                // Another device is syncing but hasn't shared its lists yet: wait for them, change nothing here.
+                store.putSyncKv("sync.regs", json.encodeToString(table.toMap()))
+                return 0
+            } else {
+                // No other device has lists yet: this device's lists become the shared ones.
+                current().forEach { (k, v) -> if (table[k] == null) table[k] = Reg(v, 1, device) }
+                adopt = false; store.putSyncKv("sync.adopt", "0"); changed = true
+            }
+        }
+        val want = table.filterValues { it.v != null }.mapValues { it.value.v!! }
+        var n = 0
+        val now0 = current()
+        if (now0 != want) n = write(want)
+        base = want.toMutableMap()
+        store.putSyncKv("sync.regs", json.encodeToString(table.toMap()))
+        store.putSyncKv("sync.base", json.encodeToString(base.toMap()))
+        return n
+    }
+
+    private suspend fun isFactory(): Boolean {
+        val u = store.syncUser(); val d = UserData()
+        return u.categories == d.categories && u.labels == d.labels && u.vips.isEmpty() && u.aliases.isEmpty() && store.syncRules().isEmpty()
+    }
+
+    private suspend fun current(): Map<String, String> {
+        val m = LinkedHashMap<String, String>()
+        val u = store.syncUser()
+        u.categories.forEach { m["c:" + it.lowercase()] = it }
+        u.labels.forEach { m["l:" + it.lowercase()] = it }
+        u.vips.forEach { m["v:$it"] = it }
+        u.aliases.forEach { (k, v) -> m["a:$k"] = v }
+        store.syncRules().forEach {
+            m["r:" + it.id] = json.encodeToString(SyncedRule(it.id, it.field.key, it.value, it.rating?.key, it.category, it.label, it.vip, it.enabled))
+        }
+        val st = store.syncSettings()
+        val ss = SyncedSettings(st.signature, st.autoRate, st.confidence, st.keepUnreadUntilReply, st.hideSpam,
+            st.groupConversations, st.recentDays, st.followUpDays, st.weekStart, st.myNames)
+        json.encodeToJsonElement(ss).let { it as kotlinx.serialization.json.JsonObject }
+            .forEach { (k, v) -> m["s:$k"] = v.toString() }
+        return m
+    }
+
+    private suspend fun write(want: Map<String, String>): Int {
+        var n = 0
+        val u = store.syncUser()
+        fun ordered(prefix: String, now: List<String>): List<String> {
+            val wanted = want.filterKeys { it.startsWith(prefix) }
+            val keep = now.filter { (prefix + it.lowercase()) in wanted }
+            val keepKeys = keep.map { prefix + it.lowercase() }.toSet()
+            val added = wanted.filterKeys { it !in keepKeys }.entries.sortedBy { table[it.key]?.at ?: 0 }.map { it.value }
+            return keep.map { wanted[prefix + it.lowercase()] ?: it } + added
+        }
+        val cats = ordered("c:", u.categories)
+        val labels = ordered("l:", u.labels)
+        val vips = want.filterKeys { it.startsWith("v:") }.values.toSet()
+        val aliases = want.filterKeys { it.startsWith("a:") }.mapKeys { it.key.removePrefix("a:") }
+        if (cats != u.categories || labels != u.labels || vips != u.vips || aliases != u.aliases) {
+            store.applyUser { it.copy(categories = cats, labels = labels, vips = vips, aliases = aliases) }; n++
+        }
+        val rules = want.filterKeys { it.startsWith("r:") }.values.mapNotNull { runCatching { json.decodeFromString<SyncedRule>(it) }.getOrNull() }
+            .map { r -> Rule(r.id, RuleField.of(r.field), r.value, Rating.of(r.rating), r.category, r.label, r.vip, r.enabled) }
+        val haveRules = store.syncRules()
+        if (rules.map { it.id }.toSet() != haveRules.map { it.id }.toSet() || rules.toSet() != haveRules.toSet()) { store.applyRules(rules); n++ }
+        val sFields = want.filterKeys { it.startsWith("s:") }.mapKeys { it.key.removePrefix("s:") }
+        if (sFields.isNotEmpty()) {
+            val cur = store.syncSettings()
+            val curObj = json.encodeToJsonElement(SyncedSettings(cur.signature, cur.autoRate, cur.confidence,
+                cur.keepUnreadUntilReply, cur.hideSpam, cur.groupConversations, cur.recentDays, cur.followUpDays, cur.weekStart, cur.myNames))
+                as kotlinx.serialization.json.JsonObject
+            val merged = kotlinx.serialization.json.JsonObject(curObj + sFields.mapValues { json.parseToJsonElement(it.value) })
+            val ss = runCatching { json.decodeFromJsonElement<SyncedSettings>(merged) }.getOrNull()
+            if (ss != null && merged != curObj) {
+                store.applySettings {
+                    it.copy(signature = ss.signature, autoRate = ss.autoRate, confidence = ss.confidence, keepUnreadUntilReply = ss.keepUnreadUntilReply,
+                        hideSpam = ss.hideSpam, groupConversations = ss.groupConversations, recentDays = ss.recentDays,
+                        followUpDays = ss.followUpDays, weekStart = ss.weekStart, myNames = ss.myNames)
+                }; n++
+            }
+        }
+        return n
+    }
+}
+
+/**
+ * Brings back category and label names from everything that still uses them (messages, rules, what One Inbox
+ * learned) and from the daily copies of the lists. Nothing is removed.
+ */
+object ListRecovery {
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    @Serializable data class Backup(val day: String, val categories: List<String>, val labels: List<String>)
+
+    /** Returns (categories added, labels added). */
+    suspend fun recover(store: SyncStore): Pair<Int, Int> {
+        val u = store.syncUser()
+        val msgs = store.syncMessages()
+        val rules = store.syncRules()
+        val learned = store.syncLearner().values
+        val backups = backups(store)
+        val cats = (msgs.flatMap { it.categories } + rules.map { it.category } + learned.flatMap { it.categories.keys } + backups.flatMap { it.categories })
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        val labels = (msgs.flatMap { it.labels } + rules.map { it.label } + learned.flatMap { it.labels.keys } + backups.flatMap { it.labels })
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        fun addMissing(have: List<String>, found: List<String>): List<String> {
+            val out = have.toMutableList()
+            found.forEach { f -> if (out.none { it.equals(f, true) }) out += f }
+            return out
+        }
+        val newCats = addMissing(u.categories, cats)
+        val newLabels = addMissing(u.labels, labels)
+        if (newCats != u.categories || newLabels != u.labels) store.applyUser { it.copy(categories = newCats, labels = newLabels) }
+        return (newCats.size - u.categories.size) to (newLabels.size - u.labels.size)
+    }
+
+    /** Keeps one copy of the lists per day, for 14 days. */
+    suspend fun dailyBackup(store: SyncStore) {
+        val day = java.time.LocalDate.now().toString()
+        val list = backups(store).filter { it.day != day }.takeLast(13).toMutableList()
+        val u = store.syncUser()
+        list += Backup(day, u.categories, u.labels)
+        store.putSyncKv("backup.lists", json.encodeToString(list))
+    }
+
+    private suspend fun backups(store: SyncStore): List<Backup> =
+        store.syncKv("backup.lists")?.let { runCatching { json.decodeFromString<List<Backup>>(it) }.getOrNull() }.orEmpty()
 }

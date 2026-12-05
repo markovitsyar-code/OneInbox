@@ -212,6 +212,13 @@ fun SettingsScreen(vm: DesktopVm, st: InboxState) {
         Card("Categories and labels") {
             ListEditor("Categories", st.user.categories, "", { c -> vm.addCategory(c) }) { c -> vm.updateUser { it.copy(categories = it.categories - c) } }
             ListEditor("Labels", st.user.labels, "#", { l -> vm.addLabel(l) }) { l -> vm.updateUser { it.copy(labels = it.labels - l) } }
+            val scope2 = rememberCoroutineScope()
+            TextButton(onClick = {
+                scope2.launch {
+                    val (c, l) = com.oneinbox.app.cloud.ListRecovery.recover(vm.repo)
+                    vm.say(if (c + l == 0) "Nothing missing to restore" else "Restored $c categories and $l labels")
+                }
+            }, Modifier.padding(top = 6.dp)) { Text("Restore categories & labels") }
         }
 
         // ---- Notifications ----

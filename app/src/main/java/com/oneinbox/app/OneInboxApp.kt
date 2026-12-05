@@ -60,6 +60,7 @@ class Container(context: Context) {
     val sync = SyncEngine(repo, gmail, outlook, teams, imap, atlassian, slack, zoho, notifier)
     /** Sync with the Windows app through Google Drive. */
     val cloud = com.oneinbox.app.data.PhoneCloud(app, repo, auth, http)
+    fun cloudNow() { scope.launch { runCatching { cloud.run() } } }
     val jobs = Jobs(app)
 
     private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -89,8 +90,19 @@ class Container(context: Context) {
         // Keep the widget current without redrawing on every single change.
         scope.launch { changes.debounce(1500).collect { InboxWidgetProvider.refresh(app) } }
         // Google Drive sync: a few seconds after a change, and every 2 minutes while One Inbox runs.
-        scope.launch { cloud.refreshStatus() }
-        scope.launch { changes.debounce(5000).collect { runCatching { cloud.run() } } }
-        scope.launch { while (true) { kotlinx.coroutines.delay(120_000); runCatching { cloud.run() } } }
+        scope.launch {
+            // Once: bring back category and label names still used by messages, rules or learning.
+            if (repo.syncKv("recover.v1") == null) { runCatching { com.oneinbox.app.cloud.ListRecovery.recover(repo) }; repo.putSyncKv("recover.v1", "1") }
+            runCatching { com.oneinbox.app.cloud.ListRecovery.dailyBackup(repo) }
+            cloud.refreshStatus()
+        }
+        // Google Drive sync: 3 seconds after a change; every 30 seconds while One Inbox is open, every 5 minutes otherwise.
+        scope.launch { changes.debounce(3000).collect { runCatching { cloud.run() } } }
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(if (com.oneinbox.app.data.PhoneCloud.foreground) 30_000 else 300_000)
+                runCatching { cloud.run() }
+            }
+        }
     }
 }
