@@ -1,5 +1,8 @@
 package com.oneinbox.app.data
 
+import com.oneinbox.app.cloud.CloudSync
+import com.oneinbox.app.cloud.SyncStamps
+import com.oneinbox.app.cloud.SyncStore
 import com.oneinbox.app.data.db.AccountEntity
 import com.oneinbox.app.data.db.AppDatabase
 import com.oneinbox.app.data.db.KvEntity
@@ -34,58 +37,11 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
-enum class ReplyMode { REPLY, REPLY_ALL, FORWARD }
-
-@Serializable
-data class AttachmentRef(val uri: String, val name: String, val mime: String, val size: Long)
-
-/** Everything needed to send one reply. Serializable so it can wait in the outbox. */
-@Serializable
-data class ReplyRequest(
-    val text: String,
-    val mode: ReplyMode = ReplyMode.REPLY,
-    val to: String = "",
-    val cc: String = "",
-    val bcc: String = "",
-    val subject: String = "",
-    val fromAccount: String = "",
-    /** "low" | "normal" | "high" (email) or "normal" | "high" | "urgent" (Teams). */
-    val importance: String = "normal",
-    val attachments: List<AttachmentRef> = emptyList(),
-    val addSignature: Boolean = false,
-    val readReceipt: Boolean = false,
-    /** Follow-up reminder in days, 0 = none. */
-    val followUpDays: Int = 0,
-)
-
-sealed interface SendResult {
-    data object Sent : SendResult
-    data class Failed(val reason: String, val retryable: Boolean) : SendResult
-}
-
-/** One way of talking to a source: an API (Gmail, Outlook, Teams) or the Android notification. */
-interface Connector {
-    suspend fun reply(m: Message, r: ReplyRequest): SendResult
-    suspend fun setRead(m: Message, read: Boolean) {}
-    suspend fun rsvp(m: Message, response: RsvpResponse): SendResult = SendResult.Failed("Not supported for this app", false)
-}
-
-data class InboxState(
-    val messages: List<Message> = emptyList(),
-    val rules: List<Rule> = emptyList(),
-    val sent: List<SentItem> = emptyList(),
-    val accounts: List<AccountEntity> = emptyList(),
-    val settings: Settings = Settings(),
-    val user: UserData = UserData(),
-    val brain: Brain = Brain(),
-    val loaded: Boolean = false,
-)
-
 class Repository(
     private val db: AppDatabase,
     val store: SettingsStore,
     private val scope: CoroutineScope,
-) {
+) : SyncStore {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val learnMutex = Mutex()
     private var learner = Learner()
@@ -96,6 +52,8 @@ class Repository(
     var onChanged: () -> Unit = {}
 
     init {
+        // Changes to settings and the user's lists are stamped for Google Drive sync.
+        store.onUserChange = { key -> touch(listOf(key)) }
         scope.launch {
             learner = loadLearner()
             learnerVersion.value++
@@ -198,8 +156,12 @@ class Repository(
     suspend fun markDone(ids: List<String>) = setStatus(ids, Status.READ)
     suspend fun markUnread(ids: List<String>) = setStatus(ids, Status.WAITING)
 
+    private fun touch(keys: Collection<String>) { scope.launch { SyncStamps.touch(this@Repository, keys) } }
+    private suspend fun touchMessages(ids: List<String>) = touch(db.messages().getMany(ids).map { SyncStamps.message(it.toDomain()) })
+
     private suspend fun setStatus(ids: List<String>, status: Status) {
         db.messages().setStatus(ids, status.key)
+        touchMessages(ids)
         // Done means done: a snooze on it must not bring it back later.
         if (status != Status.WAITING) db.messages().setSnooze(ids, null)
         onChanged()
@@ -215,13 +177,13 @@ class Repository(
         if (!store.current().keepUnreadUntilReply) markDone(listOf(id))
     }
 
-    suspend fun snooze(ids: List<String>, until: Long?) { db.messages().setSnooze(ids, until); onChanged() }
+    suspend fun snooze(ids: List<String>, until: Long?) { db.messages().setSnooze(ids, until); touchMessages(ids); onChanged() }
     suspend fun wakeSnoozed(now: Long = System.currentTimeMillis()): Int = db.messages().wakeSnoozed(now).also { if (it > 0) onChanged() }
     suspend fun nextSnooze(): Long? = db.messages().nextSnooze()
     suspend fun saveDraft(id: String, text: String) = db.messages().setDraft(id, text)
 
     /** Restores messages exactly as they were (for Undo). */
-    suspend fun restore(snapshot: List<Message>) { db.messages().upsert(snapshot.map(MessageEntity::from)); onChanged() }
+    suspend fun restore(snapshot: List<Message>) { db.messages().upsert(snapshot.map(MessageEntity::from)); touch(snapshot.map { SyncStamps.message(it) }); onChanged() }
 
     suspend fun snapshot(ids: List<String>): List<Message> = db.messages().getMany(ids).map { it.toDomain() }
 
@@ -244,6 +206,7 @@ class Repository(
             ) else m.copy(rating = rating, categories = categories, labels = labels)
         }
         db.messages().upsert(updated.map(MessageEntity::from))
+        touch(updated.map { SyncStamps.message(it) })
         learnMutex.withLock {
             updated.forEach { learner.learn(it, brain.canon(it.from)) }
             saveLearner()
@@ -294,12 +257,15 @@ class Repository(
         val st = loaded()
         val ids = st.brain.actionIds(m.id, st.messages, System.currentTimeMillis()) + m.id
         db.messages().setStatus(ids.distinct(), Status.REPLIED.key)
+        touchMessages(ids.distinct())
         db.messages().setDraft(m.id, "")
         if (r.followUpDays > 0) {
             val now = System.currentTimeMillis()
-            db.sent().upsert(SentEntity.from(SentItem(newId(), m.appId, m.account, m.from,
+            val item = SentItem(newId(), m.appId, m.account, m.from,
                 m.subject.replace(Regex("^((re|fwd?):\\s*)+", RegexOption.IGNORE_CASE), ""),
-                now, now + r.followUpDays * 86_400_000L, replyToId = m.id)))
+                now, now + r.followUpDays * 86_400_000L, replyToId = m.id)
+            db.sent().upsert(SentEntity.from(item))
+            touch(listOf(SyncStamps.sent(item.id)))
         }
         onChanged()
     }
@@ -330,28 +296,30 @@ class Repository(
     suspend fun followUpSent(id: String, days: Int) {
         val s = db.sent().get(id)?.toDomain() ?: return
         db.sent().upsert(SentEntity.from(s.copy(nudges = s.nudges + 1, due = System.currentTimeMillis() + days.coerceAtLeast(1) * 86_400_000L)))
+        touch(listOf(SyncStamps.sent(id)))
     }
     suspend fun setSentState(id: String, state: SentState) {
         val s = db.sent().get(id)?.toDomain() ?: return
         db.sent().upsert(SentEntity.from(s.copy(state = state)))
+        touch(listOf(SyncStamps.sent(id)))
     }
     suspend fun dueFollowUps(now: Long) = db.sent().due(now).map { it.toDomain() }
 
     /** "Waiting on others" items: done = answered, snooze = remind me later, unread = waiting again. */
     suspend fun sentItems(ids: List<String>) = ids.mapNotNull { db.sent().get(it)?.toDomain() }
     suspend fun setSentStates(ids: List<String>, state: SentState) {
-        sentItems(ids).forEach { db.sent().upsert(SentEntity.from(it.copy(state = state))) }; onChanged()
+        sentItems(ids).forEach { db.sent().upsert(SentEntity.from(it.copy(state = state))) }; touch(ids.map { SyncStamps.sent(it) }); onChanged()
     }
     suspend fun snoozeSent(ids: List<String>, until: Long) {
-        sentItems(ids).forEach { db.sent().upsert(SentEntity.from(it.copy(due = until, state = SentState.OPEN))) }; onChanged()
+        sentItems(ids).forEach { db.sent().upsert(SentEntity.from(it.copy(due = until, state = SentState.OPEN))) }; touch(ids.map { SyncStamps.sent(it) }); onChanged()
     }
-    suspend fun restoreSent(items: List<SentItem>) { items.forEach { db.sent().upsert(SentEntity.from(it)) }; onChanged() }
+    suspend fun restoreSent(items: List<SentItem>) { items.forEach { db.sent().upsert(SentEntity.from(it)) }; touch(items.map { SyncStamps.sent(it.id) }); onChanged() }
 
     // ---------------- rules, people, learning ----------------
 
-    suspend fun addRule(r: Rule) = db.rules().upsert(RuleEntity.from(r, System.currentTimeMillis()))
-    suspend fun deleteRule(id: String) = db.rules().delete(id)
-    suspend fun setRuleEnabled(id: String, on: Boolean) = db.rules().setEnabled(id, on)
+    suspend fun addRule(r: Rule) { db.rules().upsert(RuleEntity.from(r, System.currentTimeMillis())); touch(listOf(SyncStamps.RULES)) }
+    suspend fun deleteRule(id: String) { db.rules().delete(id); touch(listOf(SyncStamps.RULES)) }
+    suspend fun setRuleEnabled(id: String, on: Boolean) { db.rules().setEnabled(id, on); touch(listOf(SyncStamps.RULES)) }
 
     suspend fun toggleVip(name: String) = store.updateUser { u -> u.copy(vips = if (name in u.vips) u.vips - name else u.vips + name) }
 
@@ -402,6 +370,31 @@ class Repository(
         val dto = learner.snapshot.mapValues { (_, s) -> SignalDto(s.ratings, s.categories, s.labels) }
         db.kv().put(KvEntity("learner", json.encodeToString(dto)))
         learnerVersion.value++
+    }
+
+    // ---------------- Google Drive sync (see cloud/CloudSync.kt) ----------------
+
+    override suspend fun syncMessages() = db.messages().all().map { it.toDomain() }
+    override suspend fun syncSent() = db.sent().observe().first().map { it.toDomain() }
+    override suspend fun syncRules() = db.rules().observe().first().map { it.toDomain() }
+    override suspend fun syncUser() = store.currentUser()
+    override suspend fun syncSettings() = store.current()
+    override fun syncLearner(): Map<String, Learner.Signal> = learner.snapshot
+    override suspend fun syncKv(key: String): String? = db.kv().get(key)
+    override suspend fun putSyncKv(key: String, value: String) = db.kv().put(KvEntity(key, value))
+    override suspend fun applyMessages(list: List<Message>) { db.messages().upsert(list.map(MessageEntity::from)); onChanged() }
+    override suspend fun applySent(list: List<SentItem>) { list.forEach { db.sent().upsert(SentEntity.from(it)) }; onChanged() }
+    override suspend fun applyRules(list: List<Rule>) {
+        val keep = list.map { it.id }.toSet()
+        db.rules().observe().first().filter { it.id !in keep }.forEach { db.rules().delete(it.id) }
+        val now = System.currentTimeMillis()
+        list.forEach { db.rules().upsert(RuleEntity.from(it, now)) }
+    }
+    override suspend fun applyUser(f: (UserData) -> UserData) = store.updateUserQuietly(f)
+    override suspend fun applySettings(f: (Settings) -> Settings) = store.updateQuietly(f)
+    override suspend fun mergeLearner(remote: Map<String, Learner.Signal>) = learnMutex.withLock {
+        learner = Learner(CloudSync.mergeSignals(learner.snapshot, remote))
+        saveLearner()
     }
 
     companion object {

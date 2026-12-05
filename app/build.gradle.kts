@@ -103,6 +103,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.appauth)
+    implementation(libs.play.services.auth)
     implementation(libs.security.crypto)
     implementation(libs.biometric)
     implementation(libs.javamail)

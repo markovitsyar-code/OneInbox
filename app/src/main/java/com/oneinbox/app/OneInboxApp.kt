@@ -58,6 +58,8 @@ class Container(context: Context) {
     val slack = SlackConnector(http, auth, repo)
     val zoho = ZohoConnector(http, auth, repo)
     val sync = SyncEngine(repo, gmail, outlook, teams, imap, atlassian, slack, zoho, notifier)
+    /** Sync with the Windows app through Google Drive. */
+    val cloud = com.oneinbox.app.data.PhoneCloud(app, repo, auth, http)
     val jobs = Jobs(app)
 
     private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -86,5 +88,9 @@ class Container(context: Context) {
         }
         // Keep the widget current without redrawing on every single change.
         scope.launch { changes.debounce(1500).collect { InboxWidgetProvider.refresh(app) } }
+        // Google Drive sync: a few seconds after a change, and every 2 minutes while One Inbox runs.
+        scope.launch { cloud.refreshStatus() }
+        scope.launch { changes.debounce(5000).collect { runCatching { cloud.run() } } }
+        scope.launch { while (true) { kotlinx.coroutines.delay(120_000); runCatching { cloud.run() } } }
     }
 }

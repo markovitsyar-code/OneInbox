@@ -56,6 +56,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         val c = (applicationContext as OneInboxApp).container
         c.sync.syncAll()
+        runCatching { c.cloud.run() }
         c.jobs.scheduleTick()
         InboxWidgetProvider.refresh(applicationContext)
         return Result.success()

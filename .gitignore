@@ -14,3 +14,9 @@
 *.jks
 *.keystore
 !/keystore/oneinbox-debug.jks
+desktop/build/
+desktop/.gradle/
+desktop/.kotlin/
+desktop/notify-helper/bin/
+desktop/notify-helper/obj/
+.kotlin/

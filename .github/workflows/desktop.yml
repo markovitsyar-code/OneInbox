@@ -1,0 +1,96 @@
+# Builds One Inbox for Windows and publishes a signed installer package (MSIX) as a GitHub release.
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "app/src/main/java/com/oneinbox/app/domain/**"
+      - "app/src/main/java/com/oneinbox/app/cloud/**"
+      - "app/src/main/java/com/oneinbox/app/sync/**"
+      - "app/src/main/java/com/oneinbox/app/data/**"
+      - "app/src/main/java/com/oneinbox/app/ui/theme/**"
+      - "app/src/main/java/com/oneinbox/app/ui/Common.kt"
+      - "app/src/main/java/com/oneinbox/app/ui/home/Rows.kt"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-windows
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the app
+        run: |
+          set -o pipefail
+          ./gradlew -p desktop --no-daemon --stacktrace createDistributable 2>&1 | tee build.log \
+            || { sleep 60; ./gradlew -p desktop --no-daemon --stacktrace createDistributable 2>&1 | tee build.log; }
+
+      - name: Build the notification helper
+        run: |
+          set -o pipefail
+          dotnet publish desktop/notify-helper/OneInboxNotify.csproj -c Release -o helper-out 2>&1 | tee -a build.log
+
+      - name: Make the signed installer package
+        shell: pwsh
+        env:
+          MSIX_CERT_PASSWORD: ${{ secrets.MSIX_CERT_PASSWORD }}
+        run: |
+          if (-not $env:MSIX_CERT_PASSWORD) { "Add the repository secret MSIX_CERT_PASSWORD (Settings > Secrets and variables > Actions)." | Tee-Object -Append build.log; exit 1 }
+          New-Item -ItemType Directory -Force out | Out-Null
+          $v = "1.0.${{ github.run_number }}"
+          & desktop/packaging/make-msix.ps1 -Version $v -AppImage desktop/build/compose/binaries/main/app/OneInbox -Helper helper-out `
+            -OutFile "out/OneInbox-desktop-$v.msix" -CertPassword $env:MSIX_CERT_PASSWORD 2>&1 | Tee-Object -Append build.log
+          Copy-Item desktop/packaging/OneInbox-certificate.cer, desktop/packaging/Install-OneInbox.cmd, desktop/packaging/Install-OneInbox.ps1 out/
+          Compress-Archive -Path out/* -DestinationPath "OneInbox-Windows-$v.zip"
+          Copy-Item "out/OneInbox-desktop-$v.msix" .
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-${{ github.run_number }}
+          name: One Inbox for Windows — 1.0.${{ github.run_number }}
+          make_latest: "false"
+          files: |
+            OneInbox-Windows-1.0.${{ github.run_number }}.zip
+            OneInbox-desktop-1.0.${{ github.run_number }}.msix
+          body: |
+            **First install:** download **OneInbox-Windows-1.0.${{ github.run_number }}.zip**, extract it, and double-click **Install-OneInbox.cmd** (it asks for administrator rights once, to trust the One Inbox certificate).
+            **Upgrade:** download **OneInbox-desktop-1.0.${{ github.run_number }}.msix** and double-click it (or run Install-OneInbox.cmd again). Your accounts, passwords and settings are kept.
+
+      - name: Save the build log
+        if: failure()
+        run: |
+          git config user.name "One Inbox CI"
+          git config user.email "ci@users.noreply.github.com"
+          grep -nE "^e: |error|ERROR|FAILURE|What went wrong|Could not|> Task .*FAILED|Exception|MSIX|makeappx|signtool" build.log | head -400 > errors.txt || true
+          cp build.log full-build.log || true
+          git checkout --orphan ci-log-windows
+          git rm -r -q --cached . || true
+          git add -f errors.txt full-build.log
+          git commit -q -m "Windows build log for run ${{ github.run_number }}"
+          git push -f origin ci-log-windows

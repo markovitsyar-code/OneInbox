@@ -260,6 +260,10 @@ fun SettingsScreen(vm: MainViewModel) {
             color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         TextButton(onClick = { vm.refresh() }) { Text(if (vm.syncing) "Checking…" else "Check for new messages now") }
 
+        // ---------- sync with the Windows app ----------
+        SectionTitle("Sync with your PC")
+        PhoneSyncSettings(vm)
+
         // ---------- categories & labels ----------
         SectionTitle("Categories")
         ListEditor(st.user.categories, "New category", vm::addCategory, vm::removeCategory)

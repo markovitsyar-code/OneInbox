@@ -85,6 +85,7 @@ class MainActivity : FragmentActivity() {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (s.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
                     com.oneinbox.app.ui.LocalFullScreen provides s.fullScreen,
+                    com.oneinbox.app.ui.LocalSheetExtra provides { com.oneinbox.app.ui.HideNavigationInSheet() },
                 ) {
                     val p = LocalPalette.current
                     Box(Modifier.fillMaxSize().background(p.bg)) {

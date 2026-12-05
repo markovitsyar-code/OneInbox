@@ -18,6 +18,7 @@ biometric = "1.1.0"
 coroutines = "1.8.1"
 junit = "4.13.2"
 javamail = "1.6.7"
+playServicesAuth = "21.2.0"
 testRunner = "1.6.2"
 testCore = "1.6.1"
 testExt = "1.2.1"
@@ -52,6 +53,7 @@ security-crypto = { module = "androidx.security:security-crypto", version.ref = 
 biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 junit = { module = "junit:junit", version.ref = "junit" }
 javamail = { module = "com.sun.mail:android-mail", version.ref = "javamail" }
+play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
 javamail-activation = { module = "com.sun.mail:android-activation", version.ref = "javamail" }
 
 [plugins]
