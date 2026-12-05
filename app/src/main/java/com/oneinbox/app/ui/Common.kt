@@ -1,5 +1,15 @@
 package com.oneinbox.app.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.fillMaxHeight
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -241,3 +251,46 @@ fun SheetFrame(title: String, subtitle: String = "", onDismiss: () -> Unit, foot
 
 @Composable
 fun Spacer8() = Spacer(Modifier.width(8.dp))
+
+/**
+ * The "elevator": a scroll bar at the right of a list. Drag the handle to move quickly through a long section,
+ * or tap the track to jump there. Shared by the phone and the Windows app.
+ */
+@Composable
+fun Elevator(state: androidx.compose.foundation.lazy.LazyListState, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val info = state.layoutInfo
+    val total = info.totalItemsCount
+    val visible = info.visibleItemsInfo.size
+    if (total == 0 || visible == 0 || (visible >= total && state.firstVisibleItemIndex == 0 && !state.canScrollForward)) return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.width(22.dp).fillMaxHeight()) {
+        val trackH = constraints.maxHeight.toFloat()
+        val minThumb = with(density) { 44.dp.toPx() }
+        val thumbH = (trackH * visible / total).coerceIn(minThumb.coerceAtMost(trackH), trackH)
+        val firstSize = info.visibleItemsInfo.first().size.coerceAtLeast(1)
+        val pos = state.firstVisibleItemIndex + state.firstVisibleItemScrollOffset.toFloat() / firstSize
+        val range = (total - visible).coerceAtLeast(1)
+        val top = ((trackH - thumbH) * (pos / range)).coerceIn(0f, (trackH - thumbH).coerceAtLeast(0f))
+        val latestTop = androidx.compose.runtime.rememberUpdatedState(top)
+        fun jumpTo(y: Float) {
+            val f = (y / (trackH - thumbH).coerceAtLeast(1f)).coerceIn(0f, 1f)
+            scope.launch { state.scrollToItem((f * range).toInt().coerceIn(0, total - 1)) }
+        }
+        Box(Modifier.align(Alignment.TopCenter).width(4.dp).fillMaxHeight().clip(androidx.compose.foundation.shape.CircleShape).background(p.line)
+            .pointerInput(total) { detectTapGestures { o -> jumpTo(o.y - thumbH / 2) } })
+        var dragY by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        Box(
+            Modifier.align(Alignment.TopCenter).offset { androidx.compose.ui.unit.IntOffset(0, top.toInt()) }
+                .width(22.dp).height(with(density) { thumbH.toDp() })
+                .pointerInput(total, trackH) {
+                    detectVerticalDragGestures(onDragStart = { dragY = latestTop.value }) { change, dy ->
+                        change.consume(); dragY += dy; jumpTo(dragY)
+                    }
+                }
+                .semantics { contentDescription = "Scroll" },
+            contentAlignment = Alignment.Center,
+        ) { Box(Modifier.width(7.dp).fillMaxHeight().clip(androidx.compose.foundation.shape.CircleShape).background(p.accent.copy(alpha = 0.75f))) }
+    }
+}

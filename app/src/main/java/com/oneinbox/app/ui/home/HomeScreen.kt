@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -471,7 +472,9 @@ private fun MessageList(vm: MainViewModel, st: InboxState, rows: List<com.oneinb
     val card = theme == ThemeId.CLARITY && p.bg != LocalPalette.current.sheet
     // In Clarity the first section is a white card: rows take the card's colour.
     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides if (card) p.copy(bg = p.surface) else p) {
-    LazyColumn(
+    val elevatorState = androidx.compose.foundation.lazy.rememberLazyListState()
+    Box(Modifier.fillMaxWidth()) {
+    LazyColumn(state = elevatorState, modifier = 
         Modifier.fillMaxWidth().padding(horizontal = 10.dp).let { if (card) it.clip(RoundedCornerShape(20.dp)).background(p.surface) else it },
         contentPadding = PaddingValues(bottom = if (vm.selection != null) 120.dp else 18.dp),
     ) {
@@ -498,6 +501,8 @@ private fun MessageList(vm: MainViewModel, st: InboxState, rows: List<com.oneinb
                 )
             }
         }
+    }
+    com.oneinbox.app.ui.Elevator(elevatorState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
     }
 }
@@ -550,8 +555,12 @@ private fun sentRows(st: InboxState, s: com.oneinbox.app.domain.Section, now: Lo
 private fun OthersList(vm: MainViewModel, st: InboxState, open: List<com.oneinbox.app.domain.SentItem>) {
     val p = LocalPalette.current
     if (open.isEmpty()) { Text("Nobody owes you an answer right now.", color = p.muted, modifier = Modifier.padding(24.dp)); return }
-    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 10.dp), contentPadding = PaddingValues(bottom = if (vm.selection != null) 120.dp else 18.dp)) {
+    val elevatorState = androidx.compose.foundation.lazy.rememberLazyListState()
+    Box(Modifier.fillMaxWidth()) {
+    LazyColumn(state = elevatorState, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp), contentPadding = PaddingValues(bottom = if (vm.selection != null) 120.dp else 18.dp)) {
         items(open, key = { it.id }) { s -> SentRow(vm, st, s) }
+    }
+    com.oneinbox.app.ui.Elevator(elevatorState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
 

@@ -395,7 +395,9 @@ private fun ColumnScope.SectionBody(vm: DesktopVm, st: InboxState, dto: SectionD
         return
     }
 
-    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+    val elevatorState = androidx.compose.foundation.lazy.rememberLazyListState()
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+    LazyColumn(state = elevatorState, modifier = Modifier.fillMaxWidth().padding(end = 14.dp)) {
         if (isSent) {
             itemsIndexed(sent, key = { _, it -> it.id }) { _, item -> SentRow(vm, item, selecting, item.id in selection.orEmpty(), now) }
         } else {
@@ -432,6 +434,8 @@ private fun ColumnScope.SectionBody(vm: DesktopVm, st: InboxState, dto: SectionD
                 }
             }
         }
+    }
+    com.oneinbox.app.ui.Elevator(elevatorState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
 
