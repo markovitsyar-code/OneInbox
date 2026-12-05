@@ -81,3 +81,14 @@ compose.desktop {
         }
     }
 }
+
+// Screenshots for the user guide (runs on the build server, no window needed).
+tasks.register<JavaExec>("screenshots") {
+    dependsOn("classes")
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.oneinbox.app.desktop.ScreenshotsKt")
+    val out = layout.buildDirectory.dir("shots").get().asFile
+    args(out.absolutePath)
+    environment("LOCALAPPDATA", layout.buildDirectory.dir("shotsdata").get().asFile.absolutePath)
+    systemProperty("java.awt.headless", "true")
+}

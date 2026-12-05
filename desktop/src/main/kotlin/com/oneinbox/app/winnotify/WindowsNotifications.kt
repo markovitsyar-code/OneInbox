@@ -53,9 +53,14 @@ class WindowsNotifications(private val repo: Repository, private val scope: Coro
         ).firstOrNull { it.exists() }
     }
 
-    val available get() = helper != null
+    /** Screenshots for the user guide: behave as if notification access were set up. */
+    var demo = false
+    fun demoAccess(a: String) { demo = true; _access.value = a }
+
+    val available get() = demo || helper != null
 
     suspend fun refreshStatus(): String = withContext(Dispatchers.IO) {
+        if (demo) return@withContext _access.value
         val h = helper ?: return@withContext "Unavailable".also { _access.value = it }
         val out = runOnce(h, "status")
         if (out?.get("access") == null) lastError.value = out?.get("message")?.jsonPrimitive?.content
