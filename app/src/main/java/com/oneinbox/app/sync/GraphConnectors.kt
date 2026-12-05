@@ -62,9 +62,15 @@ class OutlookConnector(
         val since = Instant.now().minusSeconds(days * 86_400L).toString()
         val filter = URLEncoder.encode("receivedDateTime ge $since", "UTF-8")
         val select = "id,subject,body,from,receivedDateTime,isRead,conversationId,hasAttachments"
-        val res = http.getJson("$GRAPH/me/mailFolders/inbox/messages?\$top=60&\$orderby=receivedDateTime%20desc&\$filter=$filter&\$select=$select", token, prefer)
-        val items = res["value"] as? JsonArray ?: return emptyList()
-        return items.map { it.jsonObject }.map { o ->
+        // Every message of the whole window, page by page, up to 600.
+        val all = mutableListOf<JsonObject>()
+        var url: String? = "$GRAPH/me/mailFolders/inbox/messages?\$top=100&\$orderby=receivedDateTime%20desc&\$filter=$filter&\$select=$select"
+        while (url != null && all.size < 600) {
+            val res = http.getJson(url, token, prefer)
+            (res["value"] as? JsonArray)?.forEach { all += it.jsonObject }
+            url = (res["@odata.nextLink"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        }
+        return all.map { o ->
             val isInvite = o.str("@odata.type")?.contains("eventMessage") == true
             val invite = if (isInvite) runCatching { describeEvent(eventFor(o.str("id")!!, token)) }.getOrDefault("Meeting invitation") else ""
             Message(

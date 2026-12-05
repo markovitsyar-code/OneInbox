@@ -184,7 +184,7 @@ class ImapConnector(
             withFolder(acc, false) { folder ->
                 val uf = folder as UIDFolder
                 val since = Date(System.currentTimeMillis() - days * 86_400_000L)
-                val found = folder.search(ReceivedDateTerm(ComparisonTerm.GE, since)).takeLast(150).toTypedArray()
+                val found = folder.search(ReceivedDateTerm(ComparisonTerm.GE, since)).takeLast(600).toTypedArray()
                 folder.fetch(found, FetchProfile().apply { add(FetchProfile.Item.ENVELOPE); add(FetchProfile.Item.FLAGS); add(UIDFolder.FetchProfileItem.UID) })
                 found.mapNotNull { m ->
                     runCatching {

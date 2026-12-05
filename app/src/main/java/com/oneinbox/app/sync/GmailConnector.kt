@@ -41,12 +41,22 @@ class GmailConnector(
     suspend fun fetch(acc: AccountEntity, days: Int = 14): List<Message> {
         val token = auth.accessToken(acc)
         val q = URLEncoder.encode("in:inbox newer_than:${days}d", "UTF-8")
-        val list = http.getJson("$base/messages?q=$q&maxResults=60", token)
-        val ids = (list["messages"] as? JsonArray)?.map { it.jsonObject["id"]!!.jsonPrimitive.content } ?: return emptyList()
+        // Every message of the whole window (not just the newest few), page by page, up to 600.
+        val ids = mutableListOf<String>()
+        var page: String? = null
+        do {
+            val list = http.getJson("$base/messages?q=$q&maxResults=200" + (page?.let { "&pageToken=$it" } ?: ""), token)
+            (list["messages"] as? JsonArray)?.forEach { ids += it.jsonObject["id"]!!.jsonPrimitive.content }
+            page = (list["nextPageToken"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        } while (page != null && ids.size < 600)
+        var checks = 0
         return ids.mapNotNull { gid ->
             runCatching {
                 val known = repo.message("gm_$gid")
+                // Already here and handled: nothing to ask Gmail. Still unread here: check (newest first) whether it was read elsewhere.
+                if (known != null && (known.status != Status.WAITING || checks >= 120)) return@runCatching known
                 if (known != null) {
+                    checks++
                     val min = http.getJson("$base/messages/$gid?format=minimal", token)
                     val unread = labels(min).contains("UNREAD")
                     known.copy(status = if (!unread && known.status == Status.WAITING) Status.READ else known.status)
