@@ -1,0 +1,6 @@
+41:> Task :app:compileDebugKotlin FAILED
+42:e: file:///home/runner/work/OneInbox/OneInbox/app/src/main/java/com/oneinbox/app/ui/home/HomeScreen.kt:567:5 Unresolved reference 'LaunchedEffect'.
+43:e: file:///home/runner/work/OneInbox/OneInbox/app/src/main/java/com/oneinbox/app/ui/home/HomeScreen.kt:569:85 Suspend function 'suspend fun snapTo(targetValue: SwipeToDismissBoxValue): Unit' should be called only from a coroutine or another suspend function.
+44:e: file:///home/runner/work/OneInbox/OneInbox/app/src/main/java/com/oneinbox/app/ui/home/HomeScreen.kt:570:84 Suspend function 'suspend fun snapTo(targetValue: SwipeToDismissBoxValue): Unit' should be called only from a coroutine or another suspend function.
+47:FAILURE: Build failed with an exception.
+49:* What went wrong:
