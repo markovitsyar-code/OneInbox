@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
     paths-ignore:
+      - "**.md"
       - "desktop/**"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
