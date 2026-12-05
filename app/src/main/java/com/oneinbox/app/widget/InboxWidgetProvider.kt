@@ -265,8 +265,11 @@ class InboxWidgetService : RemoteViewsService() {
                         Rating.IMPORTANT -> 0xFFEF4444.toInt(); Rating.REGULAR -> 0xFF3B82F6.toInt()
                         Rating.NOT -> 0xFF94A3B8.toInt(); Rating.SPAM -> 0xFFF59E0B.toInt(); null -> 0x00000000
                     })
-                    setTextViewText(R.id.row_from, m.from + if (m.group.isNotBlank()) " · ${m.group}" else "")
-                    setTextViewText(R.id.row_subject, if (hide) "New message" else m.subject)
+                    // Unread: sender and subject in bold, subject in the main text colour. Read: regular.
+                    val unread = m.status == Status.WAITING
+                    setTextViewText(R.id.row_from, styled(m.from + if (m.group.isNotBlank()) " · ${m.group}" else "", unread))
+                    setTextViewText(R.id.row_subject, styled(if (hide) "New message" else m.subject, unread))
+                    setTextColor(R.id.row_subject, if (unread) look.text else look.muted)
                     setTextViewText(R.id.row_time, m.snoozeUntil?.takeIf { it > System.currentTimeMillis() }?.let { "until " + time(it) } ?: time(m.ts))
                     // Done only where there's something to finish; snooze always.
                     setViewVisibility(R.id.row_done, if (m.status == Status.WAITING) View.VISIBLE else View.GONE)
@@ -309,6 +312,11 @@ class InboxWidgetService : RemoteViewsService() {
                 setInt(b, "setBackgroundResource", look.btnBg); setImageViewResource(b, icon)
             }
         }
+
+        private fun styled(text: String, bold: Boolean): CharSequence =
+            if (!bold) text else android.text.SpannableString(text).apply {
+                setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
 
         /** App letters keep the app's colour, lightened on dark backgrounds so they stay readable. */
         private fun appColor(c: Long, dark: Boolean): Int {
