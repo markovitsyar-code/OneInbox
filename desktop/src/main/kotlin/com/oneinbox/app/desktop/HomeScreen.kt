@@ -318,7 +318,7 @@ private fun ColumnScope.Sections(vm: DesktopVm, st: InboxState) {
 }
 
 @Composable
-private fun SectionBody(vm: DesktopVm, st: InboxState, dto: SectionDto) {
+private fun ColumnScope.SectionBody(vm: DesktopVm, st: InboxState, dto: SectionDto) {
     val p = LocalPalette.current
     val s = dto.toDomain()
     val now = System.currentTimeMillis()

@@ -84,7 +84,7 @@ class AuthManager(private val repo: Repository, private val http: Http, private 
             Provider.GOOGLE -> {
                 val email = http.getJson("https://gmail.googleapis.com/gmail/v1/users/me/profile", t.access)["emailAddress"]!!.jsonPrimitive.content
                 val key = "google:$email"
-                saveTokens(key, t)
+                saveTokens(key, t.tokens)
                 val acc = AccountEntity("${Source.GMAIL}:$email", Source.GMAIL.name, email, email, "ok", 0,
                     buildJsonObject { put("tokenKey", key) }.toString())
                 repo.upsertAccount(acc); listOf(acc)
@@ -96,7 +96,7 @@ class AuthManager(private val repo: Repository, private val http: Http, private 
                 val userId = me.str("id")!!
                 val tenant = claim(t.access, "tid").orEmpty()
                 val key = "microsoft:$userId"
-                saveTokens(key, t)
+                saveTokens(key, t.tokens)
                 val meta = buildJsonObject { put("tokenKey", key); put("userId", userId); put("tenantId", tenant) }.toString()
                 val outlook = AccountEntity("${Source.OUTLOOK}:$email", Source.OUTLOOK.name, email, name, "ok", 0, meta)
                 val teams = AccountEntity("${Source.TEAMS}:$email", Source.TEAMS.name, email, name, "ok", 0, meta)
