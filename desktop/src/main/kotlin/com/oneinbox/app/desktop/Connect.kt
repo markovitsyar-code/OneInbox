@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -475,7 +476,7 @@ fun AddAppDialog(vm: DesktopVm, st: InboxState) {
         if (needle.length >= 2 && unknownHits.none { it.equals(needle, true) } && known.none { com.oneinbox.app.domain.Apps.get(it).name.equals(needle, true) }) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { vm.addCustomNotificationApp(needle); vm.say("$needle will be read from Windows notifications") }
                 .padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(androidx.compose.material.icons.Icons.Outlined.Add, null, tint = p.accent)
+                Icon(androidx.compose.material.icons.Icons.Filled.Add, null, tint = p.accent)
                 Text("Add “$needle” — read its Windows notifications", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
